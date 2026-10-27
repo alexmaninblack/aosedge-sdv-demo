@@ -89,6 +89,13 @@ folder. Flat edit copies, numbered parts, PNGs, `marks.json`, media receipts and
 are withheld from edit delivery. No successful frame/hold is fabricated if a
 short transition, motion or queued record cannot be observed.
 
+The session entry copies calibration and S0 PNGs to its owned `early/` folder
+immediately after their first export; final delivery reuses those exports.
+After a lab transition failure, verified cleanup precedes delivery of completed
+clips; the incomplete clip stays preserved on M1 and no lab action is replayed.
+The delivery owner, early export reuse and partial delivery have unit coverage
+in the 133-test qualification suite. This changes no signed helper bytes.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:
