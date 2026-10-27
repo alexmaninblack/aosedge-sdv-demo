@@ -50,7 +50,7 @@ class ScenarioTests(unittest.TestCase):
             s.root=root;s.ui_records=root/'continued-ui';s.transport={};s.config={}
             s.context={'runId':'same-test'};s.plan={'nativeBuild':str(root),'nativeRunId':'unused'}
             s.tools='/tools';s.python='/python';s.layout={'browserBounds':[0,39,900,1040]}
-            s.request={};s.query=Mock();s.capture=Mock();s.clips=[]
+            s.request={};s.query=Mock();s.capture=Mock();s.clips=[];s.native=None
             s.retain_demo_on_failure=True
             with patch('ui_pilot.observe',return_value={'browserRunId':'same-browser-test'}),\
                  patch('native_ui_live.Live'),patch.object(ui_m1,'execute',return_value=0) as execute,\
@@ -184,6 +184,17 @@ class ScenarioTests(unittest.TestCase):
         s.active=dict(segment='S1',events=[]);s.request=dict(segments=[dict(id='S1',marks=['VDP_V1_APPLYING'])])
         with self.assertRaisesRegex(ValueError,'REQUIRED_EFFECT_MARK_MISSING'):s.capture(dict(action='stop',segment='S1'))
         s.recorder.finish.assert_not_called()
+
+    def test_authorized_missed_mark_requires_verified_end_and_is_saved_without_fabrication(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.recorder=Mock();s.clips=[]
+            s.allow_missed_shots=True;s.active=dict(segment='S2',events=[],private=root)
+            s.request={'segments':[{'id':'S2','marks':['BRAKE_V1_RUNNING']}]}
+            with self.assertRaisesRegex(ValueError,'REQUIRED_EFFECT_MARK_MISSING'):s.capture(dict(action='stop',segment='S2'))
+            s.recorder.finish.return_value={'durationSeconds':10}
+            s.capture(dict(action='stop',segment='S2',event={'endStateVerified':True}))
+            self.assertEqual(s.clips[0]['missingMarks'],['BRAKE_V1_RUNNING'])
+            self.assertEqual(s.clips[0]['events'],[])
 
     def test_calibration_media_is_verified_before_next_segment_and_never_replayed(self):
         with directory(WORKSPACE) as root:
