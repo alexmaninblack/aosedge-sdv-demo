@@ -126,6 +126,17 @@ tests and require no native rebuild or signing. The calibration retained a real
 macOS picker-bypass consent dialog for human review; the warn-only guard did not
 stop recording.
 
+The operator-authorized continuation of session `promo-20261027-1503` keeps its
+fresh Factory Test and the original journal identity. Its bounded scenario
+restores the stopped controller and simulator through normal owners, skips
+Create and retirement, and restarts filming from calibration/S0. Continuation
+preflight and layout reads bind the journal's current Test rather than the
+original empty baseline. Delivery ownership is checked before reuse; prior
+footage is preserved under `previous-takes/take01`, and a distinct capture
+prefix prevents reuse of old recorder intents. The helper bytes are unchanged.
+The development Mac promotion unit suite passes 43 tests, including the
+preserved-Test layout read and isolated retake recorder roots.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:

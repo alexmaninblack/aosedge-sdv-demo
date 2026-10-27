@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 maninblack
 # SPDX-License-Identifier: MIT
 import contextlib
+import ast
 import io
 import json
 from pathlib import Path
@@ -43,6 +44,18 @@ class PartitionTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_continuation_layout_reads_the_preserved_fresh_identity(self):
+        s=promo_session.Session.__new__(promo_session.Session)
+        s.config={};s.plan={'retireTest':None};s.context={'runId':'preserved-fresh-test'}
+        s.transport={};s.python='/unit/python'
+        def remote(transport,command,timeout):
+            payload=ast.literal_eval(command.split('\nREQUEST=',1)[1].split('\n',1)[0])
+            self.assertEqual(payload['expectedRun'],'preserved-fresh-test')
+            self.assertEqual(payload['phase'],'observe')
+            return json.dumps({'browserBounds':[0,39,900,1040]})
+        with patch.object(promo_session.h,'remote',side_effect=remote):
+            self.assertEqual(s.normal_layout()['browserBounds'],[0,39,900,1040])
+
     def test_final_cleanup_detaches_only_owned_media_after_helper_exit(self):
         s=promo_session.Session.__new__(promo_session.Session);s.recorder=Mock();s.recorder.close.return_value=True
         s.mount_owned=True;s.media=Mock();s.media.attached.return_value=False
@@ -158,6 +171,7 @@ class ScenarioTests(unittest.TestCase):
         with directory(WORKSPACE) as root:
             s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.plan={'session':'promo-20261027-1200'}
             s.active=None;s.recorder=None;s.clips=[];s.transport={};s.phase=Mock()
+            s.capture_session='promo-20261027-1200-take02'
             s.request=dict(alex_answers_2026_10_27={'s6_network_control':'S6 OFF then ON only'},
                 segments=[dict(id=name,actions=[],marks=[],holds=[]) for name in promo.REQUIRED_SEGMENTS])
             s.disk_guard=Mock();s.probe=Mock(return_value=dict(width=3600,height=2338,displayId=1));s.early_still=Mock()
@@ -165,6 +179,7 @@ class ScenarioTests(unittest.TestCase):
             recorder.export.return_value=dict(width=3600,height=2338,fps=30,frames=450)
             with patch('promo_recorder.Recorder',return_value=recorder),patch.object(promo_session.time,'sleep'):
                 result=s.capture(dict(action='calibration'))
+                promo_recorder.Recorder.assert_called_once_with({},'promo-20261027-1200-take02-calibration',root/'calibration')
             self.assertEqual(result['outcome'],'PASS');self.assertEqual(len(s.clips),1)
             recorder.export.assert_called_once_with('calibration',15,[dict(name='calibration',t=7.5)])
             self.assertIn('calibrationMedia',s.clips[0])
