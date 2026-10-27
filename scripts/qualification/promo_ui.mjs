@@ -18,12 +18,14 @@ export function moving(c) {return c?.fresh===true && c.held===false && c.mode===
 export function stopped(c) {return c?.fresh===true && !c.held && c.mode==='SAFE_STOP' && c.speed>=0 && c.speed<.05 && c.brake>=.99;}
 export function emptyFactoryService(text) {return /Not installed|Service not observed/.test(text) && !/Capability V[123]|release\s+\d/i.test(text);}
 export function reconciledVdp(resume,operations,snapshot,platform) {
-  assert(resume?.stage==='connect-before-S1' && /^\d+\.\d+\.\d+$/.test(resume.version),'PROMO_RESUME_SCOPE_INVALID');
+  assert(['connect-before-S1','connected-before-S1'].includes(resume?.stage) && /^\d+\.\d+\.\d+$/.test(resume.version),'PROMO_RESUME_SCOPE_INVALID');
   assert(operations.active===null && !operations.uncertain,'PROMO_RESUME_OWNER_NOT_IDLE');
   for(const [id,action] of [[resume.publishRequest,'publish'],[resume.provisionRequest,'provision']]) {
     const rows=operations.jobs.filter(j=>j.id===id && j.action===action && j.state==='COMPLETED');
     assert(rows.length===1 && (action!=='publish' || rows[0].version===resume.version),'PROMO_RESUME_RECEIPT_CHANGED');
   }
+  if(resume.stage==='connected-before-S1')assert(operations.jobs.filter(j=>j.id===resume.connectRequest
+    && j.action==='connect-test' && j.state==='COMPLETED').length===1,'PROMO_RESUME_CONNECTION_RECEIPT_REQUIRED');
   assert(snapshot.registrationComplete===true && platform.state==='CURRENT' && platform.value?.online==='ONLINE'
     && platform.value.pendingVersion===resume.version && platform.value.installedVersion==='0.0.0','PROMO_RESUME_PENDING_VDP_REQUIRED');
   return {version:resume.version,profile:'v1'};
@@ -186,6 +188,11 @@ export async function run(input) {
       }catch{failed='PROMO_UNARMED_MUTATION_REFUSED';return route.abort();}});
     await page.goto(origin+'/#native-browser');session=(await read('operations')).sessionId;
     assert((await read('snapshot')).runId===input.browserTest,'PROMO_BROWSER_BINDING_CHANGED');
+    if(input.plan.diagnosticOnly){
+      await page.locator('.studio-guide').waitFor({timeout:10000});
+      const buttons=[];for(const b of await page.getByRole('button').all())if(await b.isVisible())buttons.push((await b.innerText()).slice(0,240));
+      record({diagnostic:'visible-controls',guide:await page.locator('.studio-guide').innerText(),buttons});return 0;
+    }
     if(input.plan.resume){
       releases.platform=reconciledVdp(input.plan.resume,await read('operations'),await read('snapshot'),await read('platform'));
       await capture({action:'phase',event:{phase:'resume-connect',visible:'Presenter and simulator retained; continuing verified provisioned Test before S1'}});
@@ -201,7 +208,8 @@ export async function run(input) {
     await confirmed({action:'provision'},()=>button('Provision to Test').click(),'Provision Test Vehicle');
     }
     await button('Vehicle').click();
-    await confirmed({action:'connect-test'},()=>button('Connect in Manual').click(),'Connect in Manual');
+    if(input.plan.resume?.stage!=='connected-before-S1')
+      await confirmed({action:'connect-test'},()=>button('Connect in Manual').click(),'Connect in Manual');
     const handlers={
       S1:()=>vdp('v1',true),S2:()=>service('brake','v1',{first:true,motion:true}),
       S2b:()=>vdp('v2'),S2c:()=>service('brake','v2'),S3a:()=>service('brake','v3',{waiting:true}),

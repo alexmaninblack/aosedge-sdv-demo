@@ -156,6 +156,14 @@ publication and provisioning. The current controller, simulator and Presenter
 owners are reused. Completed calibration/S0 exports use their existing verified
 receipts, avoiding another render submission. Their prior evidence is retained.
 
+The qualified UI's guide offered only Cloud refresh after registration despite
+the Gateway not yet being connected. Read-only reconciliation confirmed the
+exact completed provisioning request, Cloud Online and v1 still pending. The
+filming continuation used the existing normal `connect-test` preparation
+operation once, then independently resolved the connected, fresh native owner.
+S1 starts only with that operation's exact completed receipt; it does not replay
+provisioning or publication. No product behavior or signed helper changed.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:
