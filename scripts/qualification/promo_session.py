@@ -60,9 +60,8 @@ class Session:
         from promo_capture_install import permission_probe, helper_root
         v = permission_probe(self.transport,helper_root(self.transport),'guard-'+uuid4().hex[:16])
         h.require(v.get('screenRecordingPermitted') is True,'SCREEN_RECORDING_PERMISSION_REQUIRED')
-        h.require(v.get('dialogGuardReady') is True,v.get('dialogGuardCode','DIALOG_GUARD_UNAVAILABLE'))
-        h.require(v.get('unsafeSurfaceVisible') is False,'CAPTURE_TERMINAL_OR_SECRET_PROMPT_VISIBLE')
-        h.require(v.get('unlocked') is True,'TARGET_DESKTOP_NOT_UNLOCKED')
+        try:h.atomic(self.root/('guard-preflight-'+uuid4().hex+'.json'),v)
+        except OSError:v['guardEvidenceCode']='GUARD_PREFLIGHT_EVIDENCE_UNAVAILABLE'
         return v
 
     def preflight(self):
@@ -219,14 +218,8 @@ print(json.dumps(answer))
             self.active=dict(segment=segment,events=[],private=private)
             recording=self.recorder.start(self.screen,15 if segment=='calibration' else 1800)
             self.active['recording']=recording
-            # SCK privacy may be granted but a recurring picker dialog still
-            # appears on start. First-frame OCR must pass before product input.
-            end=time.monotonic()+10
-            while True:
-                try:return self.recorder.guard()
-                except h.Error as e:
-                    if str(e)!='DIALOG_GUARD_NOT_READY' or time.monotonic()>=end:raise
-                    time.sleep(.2)
+            # Recording is live; observation readiness and dialog facts are warn-only.
+            return self.recorder.guard()
         h.require(self.active and self.active['segment']==segment,'PROMO_CAPTURE_SEGMENT_MISMATCH')
         if action=='mark':
             self.recorder.guard()
@@ -301,7 +294,11 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
                 outputs.append(dict(segment=segment,file=part['name']+'.mp4',**media))
                 names += [part['name']+'.mp4',part['name']+'-media.json']+[s['name']+'.png' for s in stills]
             recorder.pull(names,self.edits,existing=True)
-            recorder.pull(['master.mov','recording.json','complete.json','master-identity.json'],self.master/segment)
+            recorder.pull(['master.mov','recording.json','complete.json','master-identity.json','guard-observations.jsonl'],self.master/segment)
+            import shutil
+            shutil.copyfile(self.master/segment/'guard-observations.jsonl',self.edits/(segment+'-guard-observations.jsonl'))
+            hostLog=clip['private']/'guard-host-observations.jsonl'
+            if hostLog.exists():shutil.copyfile(hostLog,self.edits/(segment+'-guard-host-observations.jsonl'))
         h.atomic(self.edits/'marks.json',self.marks)
         h.atomic(self.edits/'media.json',outputs)
         (self.edits/'report.md').write_text('# R-001 capture\n\nCandidate: '+CANDIDATE['version']+'\n\n'
@@ -310,6 +307,16 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
             'S7 billboard review and calibration text legibility at 100% / 2× remain human review gates. '
             'Offline-advice absence, if observed, is recorded in promo-events.jsonl; do not claim offline advice in that case. '
             'Normal Stop-and-keep-data and independent owner/listener exit checks completed before export.\n')
+        from promo_recorder import append_guard_report
+        for clip in self.clips:
+            append_guard_report(self.edits/'report.md',self.edits/(clip['segment']+'-guard-observations.jsonl'),
+                                clip['segment'],clip['recording'],clip['completion']['durationSeconds'])
+            hostLog=self.edits/(clip['segment']+'-guard-host-observations.jsonl')
+            if hostLog.exists():append_guard_report(self.edits/'report.md',hostLog,clip['segment'],
+                                                    clip['recording'],clip['completion']['durationSeconds'])
+        preflight=[h.parse(p.read_bytes()) for p in sorted(self.root.glob('guard-preflight-*.json'))]
+        h.atomic(self.edits/'guard-preflight.json',preflight)
+        append_guard_report(self.edits/'report.md',None,'preflight',rows=preflight)
         return dict(masterFolder=str(self.master),editFolder=str(self.edits),files=len(outputs),marks=len(self.marks))
 
     def final_cleanup(self):

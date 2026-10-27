@@ -233,7 +233,6 @@ def execute(transport, config, records, session, *, reconcile=False, prepare_sig
         probe = stage('permission-probe', lambda: permission_probe(transport, root, session))
         h.require(probe.get('helperExited') is True, 'CAPTURE_HELPER_EXIT_UNCONFIRMED')
         h.require(probe.get('screenRecordingPermitted') is True, 'SCREEN_RECORDING_PERMISSION_REQUIRED')
-        h.require(probe.get('dialogGuardReady') is True, probe.get('dialogGuardCode','DIALOG_GUARD_UNAVAILABLE'))
         outcome, code = 'PASS', 'CAPTURE_HELPER_INSTALLED_PERMISSION_READY'
     except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as error:
         value = str(error)

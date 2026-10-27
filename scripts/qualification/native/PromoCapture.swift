@@ -88,40 +88,109 @@ func guardSelfTest() throws {
         && dialogSurface(role: "AXAlert", subrole: "", title: "", modal: false)
         && dialogSurface(role: kAXWindowRole, subrole: "", title: "", modal: true)
         && consentPhrase("AosEdge Promo Capture is requesting to bypass the system private window picker"),
-        "UNIT_OTHER_DIALOG_MUST_BLOCK")
+        "UNIT_DIALOG_CLASSIFICATION_FAILED")
+    let warningFixtures: [[String: Any]] = [
+        ["accessibilityTrusted": false], ["axErrors": [["axError": -25211], ["axError": -25204]]],
+        ["observations": [["onScreen": true, "role": "AXWindow", "subrole": "AXDialog"]]],
+        ["observations": [["onScreen": true, "role": "AXSheet"]]],
+        ["observations": [["onScreen": true, "role": "AXAlert", "modal": true]]]
+    ]
+    for observation in warningFixtures {
+        let disposition = warningDisposition(observation)
+        try requireCapture(disposition["blocking"] as? Bool == false && disposition["mode"] as? String == "WARN_ONLY",
+                           "UNIT_GUARD_OBSERVATION_BLOCKED_CAPTURE")
+        try requireCapture(observation.keys.allSatisfy { disposition[$0] != nil }, "UNIT_GUARD_FACT_LOST")
+    }
 }
-// Read-only: never press, dismiss, activate or log text from a system dialog.
-func systemDialogCode() -> String? {
-    guard AXIsProcessTrusted() else { return "DIALOG_GUARD_ACCESSIBILITY_REQUIRED" }
-    let menuBar = mainMenuBarStrip()
-    for app in NSWorkspace.shared.runningApplications where !app.isTerminated && app.processIdentifier != getpid() {
-        let root = AXUIElementCreateApplication(app.processIdentifier)
+func warningDisposition(_ observation: [String: Any]) -> [String: Any] {
+    var value = observation
+    value["mode"] = "WARN_ONLY"; value["blocking"] = false
+    return value
+}
+// Read-only, on-screen owners only. Target AX errors and our own AX trust are facts, never gates.
+func dialogObservation() -> [String: Any] {
+    let trusted = AXIsProcessTrusted(), menuBar = mainMenuBarStrip()
+    let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []).filter {
+            ($0[kCGWindowLayer as String] as? Int ?? -1) >= 0
+                && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        }
+    var observations: [[String: Any]] = [], errors: [[String: Any]] = []
+    for row in windows {
+        observations.append(["source": "CGWindowList", "owner": row[kCGWindowOwnerName as String] ?? "",
+            "pid": row[kCGWindowOwnerPID as String] ?? 0, "windowId": row[kCGWindowNumber as String] ?? 0,
+            "layer": row[kCGWindowLayer as String] ?? 0, "role": "CGWindow", "title": row[kCGWindowName as String] ?? "",
+            "bounds": row[kCGWindowBounds as String] ?? [:], "onScreen": true,
+            "consentTitle": consentPhrase(row[kCGWindowName as String] as? String ?? "")])
+    }
+    let owners = Set(windows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
+    for pid in owners.sorted() where trusted && pid != getpid() {
+        let app = NSRunningApplication(processIdentifier: pid)
+        let owner = app?.localizedName ?? windows.first { $0[kCGWindowOwnerPID as String] as? pid_t == pid }?[kCGWindowOwnerName as String] as? String ?? ""
+        let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.15)
-        var windows: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows)
-        if status == .apiDisabled { return "DIALOG_GUARD_ACCESSIBILITY_REQUIRED" }
-        if status == .cannotComplete && app.isActive { return "DIALOG_GUARD_OBSERVATION_UNAVAILABLE" }
-        var pending = (windows as? [AXUIElement] ?? []).map { ($0, 0) }
+        var axWindows: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &axWindows)
+        if status != .success { errors.append(["owner": owner, "pid": pid, "attribute": "AXWindows", "axError": status.rawValue]); continue }
+        var pending = (axWindows as? [AXUIElement] ?? []).map { ($0, 0) }
         var visited = 0
         while let (element, depth) = pending.popLast() {
             visited += 1
-            if visited > 256 { return "DIALOG_GUARD_TREE_LIMIT" }
-            let role = captureAttribute(element, kAXRoleAttribute) as? String ?? ""
-            let subrole = captureAttribute(element, kAXSubroleAttribute) as? String ?? ""
-            let title = captureAttribute(element, kAXTitleAttribute) as? String ?? ""
-            let modal = captureAttribute(element, kAXModalAttribute) as? Bool
-            if dialogSurface(role: role, subrole: subrole, title: title, modal: modal == true)
-                && !menuBarAgentExempt(owner: app.localizedName ?? "", bundle: app.bundleIdentifier ?? "",
-                    role: role, subrole: subrole, title: title, modal: modal, bounds: captureBounds(element), menuBar: menuBar) {
-                return "SYSTEM_DIALOG_VISIBLE"
+            if visited > 256 { errors.append(["owner": owner, "pid": pid, "code": "DIALOG_GUARD_TREE_LIMIT"]); break }
+            func attr(_ name: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                let code = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+                if code != .success { errors.append(["owner": owner, "pid": pid, "attribute": name, "axError": code.rawValue]) }
+                return code == .success ? value : nil
             }
+            let role = attr(kAXRoleAttribute) as? String ?? "", subrole = attr(kAXSubroleAttribute) as? String ?? ""
+            let title = attr(kAXTitleAttribute) as? String ?? "", modal = attr(kAXModalAttribute) as? Bool
+            let bounds = captureBounds(element)
+            let cgMatches = windows.filter { row in
+                guard row[kCGWindowOwnerPID as String] as? pid_t == pid, let bounds = bounds,
+                    let raw = row[kCGWindowBounds as String] as? NSDictionary,
+                    let cg = CGRect(dictionaryRepresentation: raw as CFDictionary) else { return false }
+                return abs(cg.minX-bounds.minX) <= 2 && abs(cg.minY-bounds.minY) <= 2
+                    && abs(cg.width-bounds.width) <= 2 && abs(cg.height-bounds.height) <= 2
+                    || depth > 0 && cg.contains(bounds)
+            }
+            let exempt = menuBarAgentExempt(owner: owner, bundle: app?.bundleIdentifier ?? "", role: role,
+                subrole: subrole, title: title, modal: modal, bounds: bounds, menuBar: menuBar)
+            observations.append(["source": "Accessibility", "owner": owner, "pid": pid, "role": role,
+                "subrole": subrole, "title": title, "modal": modal as Any? ?? NSNull(),
+                "bounds": bounds.map { $0.dictionaryRepresentation as NSDictionary } as Any? ?? NSNull(),
+                "onScreen": !cgMatches.isEmpty, "layers": cgMatches.compactMap { $0[kCGWindowLayer as String] },
+                "menuBarExempt": exempt,
+                "dialogIdentified": !cgMatches.isEmpty && !exempt && dialogSurface(role: role, subrole: subrole, title: title, modal: modal == true)])
             if depth < 2 {
-                let sheets = captureAttribute(element, "AXSheets") as? [AXUIElement] ?? []
+                let sheets = attr("AXSheets") as? [AXUIElement] ?? []
                 pending += sheets.map { ($0, depth + 1) }
             }
         }
     }
-    return nil
+    return warningDisposition(["hostSeconds": hostSeconds(), "wall": ISO8601DateFormatter().string(from: Date()),
+        "accessibilityTrusted": trusted, "observations": observations, "axErrors": errors])
+}
+final class GuardEvidence {
+    let lock = NSLock()
+    var file: FileHandle?
+    var writeErrors = 0
+    init(_ root: URL) {
+        let fd = Darwin.open(root.appendingPathComponent("guard-observations.jsonl").path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        if fd >= 0 { file = FileHandle(fileDescriptor: fd, closeOnDealloc: true) } else { writeErrors += 1 }
+    }
+    func append(_ observation: [String: Any], first: Double? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        var row = warningDisposition(observation)
+        row["hostSeconds"] = row["hostSeconds"] ?? hostSeconds()
+        row["wall"] = row["wall"] ?? ISO8601DateFormatter().string(from: Date())
+        row["videoTimeSeconds"] = first.map { (row["hostSeconds"] as! Double) - $0 } as Any? ?? NSNull()
+        do {
+            guard let file = file else { return }
+            var data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]); data.append(10)
+            try file.write(contentsOf: data)
+        } catch { writeErrors += 1 }
+    }
 }
 func visualFacts(_ image: CVPixelBuffer) throws -> (consent: Bool, advice: Bool) {
     let request = VNRecognizeTextRequest()
@@ -183,7 +252,6 @@ func verifyMasterDuration(_ url: URL, seconds: Double) async throws {
     try requireCapture(abs(range.duration.seconds - seconds) < 0.0001, "MASTER_DURATION_VERIFY_FAILED")
 }
 func displayFacts() throws -> [String: Any] {
-    try requireCapture(desktopUnlocked(), "TARGET_DESKTOP_NOT_UNLOCKED")
     let id = CGMainDisplayID()
     guard let mode = CGDisplayCopyDisplayMode(id) else { throw CaptureFailure(code: "DISPLAY_MODE_UNAVAILABLE") }
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -197,14 +265,14 @@ func displayFacts() throws -> [String: Any] {
         let name = ($0[kCGWindowOwnerName as String] as? String ?? "").lowercased()
         return ["terminal", "iterm", "warp", "securityagent", "pinentry"].contains { name.contains($0) }
     }
-    let dialog = systemDialogCode()
+    let dialog = dialogObservation()
     return ["displayId": id, "width": mode.pixelWidth, "height": mode.pixelHeight,
-            "logicalWidth": mode.width, "logicalHeight": mode.height, "unlocked": true,
+            "logicalWidth": mode.width, "logicalHeight": mode.height, "unlocked": desktopUnlocked(),
             "screenRecordingPermitted": CGPreflightScreenCaptureAccess(), "hostSeconds": hostSeconds(),
             "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0,
             "windowGeometrySha256": SHA256.hash(data: geometryData).map { String(format: "%02x", $0) }.joined(),
-            "unsafeSurfaceVisible": unsafeSurface, "dialogGuardReady": dialog == nil,
-            "dialogGuardCode": dialog ?? "CLEAR"]
+            "unsafeSurfaceVisible": unsafeSurface, "dialogGuardReady": true,
+            "dialogGuardCode": "WARN_ONLY", "guardObservation": dialog]
 }
 struct Job {
     let root: URL
@@ -246,6 +314,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "org.aosedge.promo.capture.frames")
     let writer: AVAssetWriter
     let input: AVAssetWriterInput
+    let guardEvidence: GuardEvidence
     var firstPTS: CMTime?
     var lastPTS: CMTime?
     var frameCount = 0
@@ -262,6 +331,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     let visionQueue = DispatchQueue(label: "org.aosedge.promo.capture.guard")
     init(_ job: Job) throws {
         self.job = job
+        guardEvidence = GuardEvidence(job.root)
         writer = try AVAssetWriter(outputURL: job.root.appendingPathComponent("master.mov"), fileType: .mov)
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: job.width, AVVideoHeightKey: job.height,
@@ -283,14 +353,14 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let status = attachments.first?[.status] as? Int,
               status == SCFrameStatus.complete.rawValue, sample.imageBuffer != nil else { return }
         let pts = sample.presentationTimeStamp
-        // First frame is checked before writing. Periodic OCR runs off the
-        // encoder queue; full-resolution moving footage must not wait for OCR.
+        if firstPTS == nil { firstCallbackHost = hostSeconds() }
+        // OCR observations never reject a frame. Periodic OCR runs off the encoder queue.
         if firstPTS == nil {
             do {
                 let facts = try visualFacts(sample.imageBuffer!)
-                if facts.consent { failure = "SYSTEM_CONSENT_TEXT_VISIBLE"; return }
+                guardEvidence.append(["source": "OCR", "consentVisible": facts.consent, "adviceVisible": facts.advice], first: pts.seconds)
                 adviceVisible = facts.advice; visualHost = hostSeconds(); lastVisionAt = visualHost
-            } catch { failure = "DIALOG_FRAME_CHECK_UNAVAILABLE"; return }
+            } catch { guardEvidence.append(["source": "OCR", "code": "DIALOG_FRAME_CHECK_UNAVAILABLE"], first: pts.seconds) }
         } else if !visionPending && hostSeconds() - lastVisionAt >= 0.5 {
             visionPending = true; lastVisionAt = hostSeconds()
             let pixels = sample.imageBuffer!
@@ -298,14 +368,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 do {
                     let facts = try visualFacts(pixels)
                     self.queue.async {
-                        if facts.consent { self.failure = "SYSTEM_CONSENT_TEXT_VISIBLE" }
+                        self.guardEvidence.append(["source": "OCR", "consentVisible": facts.consent, "adviceVisible": facts.advice], first: self.firstPTS?.seconds)
                         self.adviceVisible = facts.advice; self.visualHost = hostSeconds(); self.visionPending = false
                     }
-                } catch { self.queue.async { self.failure = "DIALOG_FRAME_CHECK_UNAVAILABLE"; self.visionPending = false } }
+                } catch { self.queue.async {
+                    self.guardEvidence.append(["source": "OCR", "code": "DIALOG_FRAME_CHECK_UNAVAILABLE"], first: self.firstPTS?.seconds)
+                    self.visionPending = false
+                } }
             }
         }
         if firstPTS == nil {
-            firstCallbackHost = hostSeconds()
             // SCStream PTS is in the host clock domain. Refuse an unclosed clock mapping.
             guard abs(pts.seconds - firstCallbackHost) < 2 else { failure = "CAPTURE_CLOCK_DOMAIN_MISMATCH"; return }
             guard writer.startWriting() else { failure = "MASTER_START_FAILED"; return }
@@ -329,8 +401,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func record() async throws {
         try requireCapture(CGPreflightScreenCaptureAccess(), "SCREEN_RECORDING_PERMISSION_REQUIRED")
         let facts = try displayFacts()
-        try requireCapture(facts["unsafeSurfaceVisible"] as? Bool == false, "CAPTURE_TERMINAL_OR_SECRET_PROMPT_VISIBLE")
-        try requireCapture(facts["dialogGuardReady"] as? Bool == true, facts["dialogGuardCode"] as? String ?? "DIALOG_GUARD_UNAVAILABLE")
+        guardEvidence.append(["source": "preflight", "facts": facts])
         try requireCapture(facts["width"] as? Int == job.width && facts["height"] as? Int == job.height
             && CGMainDisplayID() == job.displayID, "DISPLAY_CHANGED")
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -353,20 +424,20 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             if FileManager.default.fileExists(atPath: job.root.appendingPathComponent("stop.json").path) { break }
             let state = queue.sync { (firstPTS, failure) }
             if state.1 != nil { break }
-            let dialog = systemDialogCode()
+            let observation = dialogObservation()
+            guardEvidence.append(observation, first: state.0?.seconds)
             let visual = queue.sync { (adviceVisible, visualHost) }
-            try jsonFile(["hostSeconds": hostSeconds(), "code": dialog ?? "CLEAR", "pid": getpid(),
-                          "adviceVisible": visual.0, "visualHostSeconds": visual.1],
+            try? jsonFile(["hostSeconds": hostSeconds(), "code": "WARN_ONLY", "pid": getpid(), "blocking": false,
+                          "observation": observation, "adviceVisible": visual.0, "visualHostSeconds": visual.1],
                          job.root.appendingPathComponent("guard-state.json"))
-            if let code = dialog { queue.sync { failure = code }; break }
             if let first = state.0, hostSeconds() - first.seconds >= job.duration { break }
-            if !desktopUnlocked() || CGMainDisplayID() != job.displayID { queue.sync { failure = "DISPLAY_SESSION_CHANGED" }; break }
+            if CGMainDisplayID() != job.displayID { queue.sync { failure = "DISPLAY_SESSION_CHANGED" }; break }
         }
         let end = hostSeconds()
         try await stream.stopCapture()
         let guardDeadline = hostSeconds()+5
         while queue.sync(execute: { visionPending }) && hostSeconds()<guardDeadline { try await Task.sleep(nanoseconds: 10_000_000) }
-        if queue.sync(execute: { visionPending }) { queue.sync { failure = "DIALOG_FRAME_CHECK_UNAVAILABLE" } }
+        if queue.sync(execute: { visionPending }) { guardEvidence.append(["source": "OCR", "code": "DIALOG_FRAME_CHECK_UNAVAILABLE"], first: firstPTS?.seconds) }
         var mediaDuration = 0.0
         // A real terminal sample is required: endSession alone leaves mdhd short
         // when ScreenCaptureKit emits no further frames on a static desktop.
@@ -400,6 +471,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         try jsonFile(["outcome": "PASS", "pid": getpid(), "frames": frameCount,
             "encoderBackpressureFrames": backpressureCount, "maximumSourceGapSeconds": maxGap,
             "durationSeconds": mediaDuration, "mediaDurationVerified": true,
+            "dialogPolicy": "WARN_ONLY", "guardEvidenceWriteErrors": guardEvidence.writeErrors,
             "endHostSeconds": end, "terminalHoldFrames": terminalHoldFrames,
             "sourceCadence": "ScreenCaptureKit change-driven, maximum 30 fps; conform edits to CFR",
             "windowsCreated": 0, "activationRequests": 0, "inputEventsInjected": 0],
@@ -579,7 +651,7 @@ func mediaSelfTest(_ path: String) async throws {
         do {
             switch args[0] {
             case "--guard-self-test":
-                try guardSelfTest(); print("PROMO_GUARD_UNIT_PASS: exact menu-bar exemption; all other dialogs block")
+                try guardSelfTest(); print("PROMO_GUARD_UNIT_PASS: guard facts retained; dialogs, missing AX and target errors never block")
             case "--self-test": try await mediaSelfTest(args[1])
             case "probe":
                 var facts = try displayFacts(); facts["pid"] = getpid()

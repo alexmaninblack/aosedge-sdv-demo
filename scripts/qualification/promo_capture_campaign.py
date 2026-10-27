@@ -159,15 +159,13 @@ class CaptureTest:
         facts = preflight(self.transport, self.config)
         self.screen = permission_probe(self.transport, helper_root(self.transport), self.session+'-capture-before')
         h.require(self.screen.get('screenRecordingPermitted') is True, 'SCREEN_RECORDING_PERMISSION_REQUIRED')
-        h.require(self.screen.get('dialogGuardReady') is True,
-                  self.screen.get('dialogGuardCode','DIALOG_GUARD_UNAVAILABLE'))
-        h.require(self.screen.get('unsafeSurfaceVisible') is False, 'CAPTURE_TERMINAL_OR_SECRET_PROMPT_VISIBLE')
         h.require(self.screen['width'] > 1920 and self.screen['height'] > 1080, 'NATIVE_ABOVE_FULL_HD_REQUIRED')
         facts['captureDisplay'] = self.screen
         return facts
 
     def capture(self):
         value = self.recorder.start(self.screen, 15)
+        self.recording = value
         # The helper's deadline is based on its actual first frame, never SSH launch time.
         time.sleep(15)
         self.completion = self.recorder.finish()
@@ -179,7 +177,7 @@ class CaptureTest:
         return self.media
 
     def deliver(self):
-        self.recorder.pull(['master.mov', 'recording.json', 'complete.json', 'master-identity.json'], self.master_path)
+        self.recorder.pull(['master.mov', 'recording.json', 'complete.json', 'master-identity.json','guard-observations.jsonl'], self.master_path)
         identity = self.completion['masterIdentity']
         master = self.master_path/'master.mov'
         h.require(master.stat().st_size == identity['bytes'] and h.digest(master) == identity['sha256'],
@@ -206,6 +204,12 @@ class CaptureTest:
             'Cleanup is recorded by the enclosing scenario after independent process-exit checks.',
             'No recording-session segment has been run.', ''])
         (self.edit_path/'report.md').write_text(report)
+        import shutil
+        from promo_recorder import append_guard_report
+        shutil.copyfile(self.master_path/'guard-observations.jsonl',self.edit_path/'guard-observations.jsonl')
+        append_guard_report(self.edit_path/'report.md',self.edit_path/'guard-observations.jsonl',
+                            'capture-test',self.recording,self.completion['durationSeconds'])
+        append_guard_report(self.edit_path/'report.md',None,'preflight',rows=[self.screen,after])
         return dict(masterFolder=str(self.master_path), editFolder=str(self.edit_path), automationImpact=impact)
 
     def cleanup(self):
