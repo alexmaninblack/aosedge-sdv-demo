@@ -16,6 +16,9 @@ test('warm connection skips completed publication and provisioning only for the 
   assert.throws(()=>reconciledVdp(resume,{...ops,active:'busy'},snapshot,platform),/NOT_IDLE/);
   assert.throws(()=>reconciledVdp(resume,ops,{registrationComplete:false},platform),/PENDING_VDP_REQUIRED/);
   assert.throws(()=>reconciledVdp(resume,ops,snapshot,{...platform,value:{...platform.value,installedVersion:'123.0.0'}}),/PENDING_VDP_REQUIRED/);
+  const connected={...resume,stage:'connected-before-S1',connectRequest:'connected'};
+  assert.throws(()=>reconciledVdp(connected,ops,snapshot,platform),/CONNECTION_RECEIPT_REQUIRED/);
+  assert.deepEqual(reconciledVdp(connected,{...ops,jobs:[...ops.jobs,{id:'connected',action:'connect-test',state:'COMPLETED'}]},snapshot,platform),{version:'123.0.0',profile:'v1'});
 });
 test('fresh unprovisioned Factory service slots use the actual pinned wording',()=>{
   assert(emptyFactoryService('Brake Health Service not observed Independent service'));
