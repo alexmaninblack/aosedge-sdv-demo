@@ -3,8 +3,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {PassThrough} from 'node:stream';
-import {moving,stopped,offlineRecords,recordKey,initialWindowArgs} from './promo_ui.mjs';
+import {moving,stopped,offlineRecords,recordKey,initialWindowArgs,emptyFactoryService} from './promo_ui.mjs';
 import {readBroker} from './ui_read_broker.mjs';
+test('fresh unprovisioned Factory service slots use the actual pinned wording',()=>{
+  assert(emptyFactoryService('Brake Health Service not observed Independent service'));
+  assert(emptyFactoryService('Tire Health Not installed Independent service'));
+  assert(!emptyFactoryService('Brake Health Capability V1 · release 1.2.3'));
+  assert(!emptyFactoryService('Service not observed Capability V2 · release 1.2.3'));
+});
 
 test('movement and Safe Stop require fresh independent physical state',()=>{
   const c={fresh:true,held:false,mode:'AUTOPILOT',speed:8,brake:0};assert(moving(c));

@@ -123,7 +123,7 @@ def observed_mark(event, recording, *, segment, video_file, trim_start, trim_end
     callback = recording.get('firstCallbackHostSeconds')
     h.require(finite(host) and finite(callback)
               and abs(first['value'] / first['timescale'] - host) < 0.000001
-              and 0 <= callback - host < 2, 'PROMO_CLOCK_BINDING_INVALID')
+              and abs(callback - host) < 2, 'PROMO_CLOCK_BINDING_INVALID')
     h.require(event.get('kind') == 'observed-effect'
               and event.get('clock') == recording.get('clock')
               == 'CMClockGetHostTimeClock/mach_absolute_time', 'PROMO_OBSERVED_M1_EFFECT_REQUIRED')

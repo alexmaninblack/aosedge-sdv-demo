@@ -16,6 +16,7 @@ const profiles={platform:['Braking telemetry','Brake analysis','Tire & advisory'
 const cards={platform:'Vehicle Data Platform installed details',brake:'Brake service details',tire:'Tire service details'};
 export function moving(c) {return c?.fresh===true && c.held===false && c.mode==='AUTOPILOT' && c.speed>3;}
 export function stopped(c) {return c?.fresh===true && !c.held && c.mode==='SAFE_STOP' && c.speed>=0 && c.speed<.05 && c.brake>=.99;}
+export function emptyFactoryService(text) {return /Not installed|Service not observed/.test(text) && !/Capability V[123]|release\s+\d/i.test(text);}
 export function recordKey(row) {return JSON.stringify([row.message.messageType,row.message.serviceVersion,row.message.eventId,row.backendReceivedAt]);}
 export function initialWindowArgs(bounds) {
   assert(bounds && Object.keys(bounds).sort().join(',')==='height,left,top,width'
@@ -177,7 +178,8 @@ export async function run(input) {
     await capture({action:'calibration'});
     await segment('S0',async()=>{await button('Vehicle').click();await expect(button(cards.platform)).toContainText(/Factory (baseline|slot)/);
       await expect(button(cards.platform)).not.toContainText(/Capability V[123]/);
-      await expect(button(cards.brake)).toContainText('Not installed');await expect(button(cards.tire)).toContainText('Not installed');await mark('S0_EMPTY_UNIT');});
+      for(const team of ['brake','tire'])assert(emptyFactoryService(await button(cards[team]).innerText()),'PROMO_FACTORY_SERVICE_SLOT_NOT_EMPTY');
+      await mark('S0_EMPTY_UNIT');});
     // Publish exact v1 before provision to avoid silently installing a prior
     // session's latest VDP. Preparation is deliberately outside S1 footage.
     await publish('platform','v1');
