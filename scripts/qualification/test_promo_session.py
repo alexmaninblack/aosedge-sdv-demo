@@ -120,7 +120,7 @@ class ScenarioTests(unittest.TestCase):
             s.active=None;s.recorder=None;s.clips=[];s.transport={}
             s.request=dict(alex_answers_2026_10_27={'s6_network_control':'S6 OFF then ON only'},
                 segments=[dict(id=name,actions=[],marks=[],holds=[]) for name in promo.REQUIRED_SEGMENTS])
-            s.disk_guard=Mock();s.probe=Mock(return_value=dict(width=3600,height=2338,displayId=1))
+            s.disk_guard=Mock();s.probe=Mock(return_value=dict(width=3600,height=2338,displayId=1));s.early_still=Mock()
             recorder=Mock();recorder.finish.return_value=dict(durationSeconds=15)
             recorder.export.return_value=dict(width=3600,height=2338,fps=30,frames=450)
             with patch('promo_recorder.Recorder',return_value=recorder),patch.object(promo_session.time,'sleep'):
@@ -128,7 +128,31 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(result['outcome'],'PASS');self.assertEqual(len(s.clips),1)
             recorder.export.assert_called_once_with('calibration',15,[dict(name='calibration',t=7.5)])
             self.assertIn('calibrationMedia',s.clips[0])
+            s.early_still.assert_called_once_with(s.clips[0])
             with self.assertRaisesRegex(ValueError,'CALIBRATION_ALREADY_ATTEMPTED'):s.capture(dict(action='calibration'))
+
+    def test_early_still_reuses_export_at_final_delivery_without_render_replay(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.plan={'session':'promo-20261027-1431'};s.edits=root/'edits'
+            recorder=Mock();recorder.export.return_value={'fps':30};recorder.pull.return_value={'S0-1-S0_EMPTY_UNIT.png':{'bytes':1}}
+            clip=dict(segment='S0',recorder=recorder,completion={'durationSeconds':8},events=[dict(kind='observed-effect',
+                clock='CMClockGetHostTimeClock/mach_absolute_time',monotonicSeconds=1001,wall='2026-10-27T12:00:00Z',
+                mark='S0_EMPTY_UNIT',seen_in='Presenter')],recording=dict(firstFramePTS={'value':1000,'timescale':1},
+                firstFrameHostSeconds=1000,firstCallbackHostSeconds=1000.01,clock='CMClockGetHostTimeClock/mach_absolute_time'))
+            with contextlib.redirect_stdout(io.StringIO()):s.early_still(clip)
+            s.render_clip(clip);recorder.export.assert_called_once()
+            self.assertEqual(recorder.pull.call_args.args[1],s.edits/'early')
+            s.edit_folder()
+
+    def test_film_failure_delivers_only_completed_clips_after_verified_cleanup(self):
+        with directory(WORKSPACE) as root:
+            fake=Mock();fake.root=root;fake.edits=root/'absent';fake.clips=[{'segment':'S0'}]
+            for name in ('preflight','retire','prepare','cleanup','deliver','final_cleanup'):getattr(fake,name).return_value={}
+            fake.film.side_effect=ValueError('TRANSITION_FAILED_NO_REPLAY')
+            with contextlib.redirect_stdout(io.StringIO()):self.assertEqual(promo_session.execute(fake),2)
+            fake.film.assert_called_once();fake.cleanup.assert_called_once();fake.deliver.assert_called_once()
+            report=json.loads((root/'promo-report.json').read_text())
+            self.assertEqual(report['code'],'TRANSITION_FAILED_NO_REPLAY');self.assertTrue(report['cleanupConfirmed'])
 
     def test_every_failure_stops_actions_and_always_attempts_cleanup(self):
         phases=['preflight','retire','prepare','film','cleanup','deliver','final_cleanup']

@@ -209,6 +209,7 @@ print(json.dumps(answer))
             h.require(media['width']==self.screen['width'] and media['height']==self.screen['height']
                       and media['fps']==30 and media['frames']==450,'PROMO_CALIBRATION_MEDIA_MISMATCH')
             self.clips[-1]['calibrationMedia']=media
+            self.early_still(self.clips[-1])
             return dict(outcome='PASS',media=media,legibility='HUMAN_REVIEW_REQUIRED_AT_100_PERCENT_AND_2X')
         if action=='start':
             h.require(self.active is None and segment not in [r['segment'] for r in self.clips]
@@ -243,7 +244,39 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
             h.require(expected <= {e['mark'] for e in self.active['events']},'PROMO_REQUIRED_EFFECT_MARK_MISSING')
         completion=self.recorder.finish(stop=segment!='calibration')
         self.active.update(completion=completion,recorder=self.recorder)
-        self.clips.append(self.active);self.active=None;return completion
+        clip=self.active;self.clips.append(clip);self.active=None
+        if segment=='S0':self.early_still(clip)
+        return completion
+
+    def edit_folder(self):
+        owner=dict(session=self.plan['session'],records=str(self.root))
+        if not self.edits.exists():
+            self.edits.mkdir(parents=True,mode=0o700);h.atomic(self.edits/'delivery-owner.json',owner)
+        h.require(h.parse((self.edits/'delivery-owner.json').read_bytes())==owner,'PROMO_DELIVERY_OWNER_CHANGED')
+
+    def render_clip(self,clip):
+        if 'rendered' in clip:return clip['rendered']
+        outputs=[];names=[];marks=[];segment=clip['segment']
+        for part in media_parts(clip['completion']['durationSeconds'],segment):
+            events=[e for e in clip['events'] if part['start']<=e['monotonicSeconds']-clip['recording']['firstFrameHostSeconds']<part['end']]
+            stills=[]
+            for i,e in enumerate(events):
+                m=observed_mark(e,clip['recording'],segment=segment,video_file=part['name']+'.mp4',trim_start=part['start'],trim_end=part['end'])
+                marks.append(m);stills.append(dict(name=part['name']+'-'+str(i+1)+'-'+e['mark'],t=m['t']))
+            if segment=='calibration':stills=[dict(name='calibration',t=7.5)]
+            media=clip.get('calibrationMedia') or clip['recorder'].export(part['name'],part['end']-part['start'],stills,start=part['start'])
+            outputs.append(dict(segment=segment,file=part['name']+'.mp4',**media))
+            names += [part['name']+'.mp4',part['name']+'-media.json']+[s['name']+'.png' for s in stills]
+        clip['rendered']=(outputs,names,marks)
+        return clip['rendered']
+
+    def early_still(self,clip):
+        self.edit_folder()
+        _,names,_=self.render_clip(clip)
+        png=next(n for n in names if n.endswith('.png'))
+        identities=clip['recorder'].pull([png],self.edits/'early',existing=True)
+        h.atomic(self.root/(clip['segment']+'-early-delivery.json'),dict(folder=str(self.edits/'early'),files=identities))
+        print(json.dumps(dict(stage='early-delivery',segment=clip['segment'],file=str(self.edits/'early'/png))),flush=True)
 
     def film(self):
         import ui_m1,ui_pilot
@@ -278,21 +311,11 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         return dict(**checks,dataPreserved=True,finishExecuted=False,dockerEnginePreserved=True)
 
     def deliver(self):
-        self.master.mkdir(parents=True,mode=0o700);self.edits.mkdir(parents=True,mode=0o700)
+        self.master.mkdir(parents=True,mode=0o700);self.edit_folder()
         outputs=[]
         for clip in self.clips:
             recorder=clip['recorder'];self.recorder=recorder;segment=clip['segment'];duration=clip['completion']['durationSeconds']
-            names=[]
-            for part in media_parts(duration,segment):
-                events=[e for e in clip['events'] if part['start']<=e['monotonicSeconds']-clip['recording']['firstFrameHostSeconds']<part['end']]
-                stills=[]
-                for i,e in enumerate(events):
-                    m=observed_mark(e,clip['recording'],segment=segment,video_file=part['name']+'.mp4',trim_start=part['start'],trim_end=part['end'])
-                    self.marks.append(m);stills.append(dict(name=part['name']+'-'+str(i+1)+'-'+e['mark'],t=m['t']))
-                if segment=='calibration':stills=[dict(name='calibration',t=7.5)]
-                media=clip.get('calibrationMedia') or recorder.export(part['name'],part['end']-part['start'],stills,start=part['start'])
-                outputs.append(dict(segment=segment,file=part['name']+'.mp4',**media))
-                names += [part['name']+'.mp4',part['name']+'-media.json']+[s['name']+'.png' for s in stills]
+            rendered,names,marks=self.render_clip(clip);outputs.extend(rendered);self.marks.extend(marks)
             recorder.pull(names,self.edits,existing=True)
             recorder.pull(['master.mov','recording.json','complete.json','master-identity.json','guard-observations.jsonl'],self.master/segment)
             import shutil
@@ -328,15 +351,18 @@ def execute(session):
     outcome='PASS';code=None;rows=[]
     # Cleanup precedes potentially long media work and always executes on pause.
     for name in ('preflight','retire','prepare','film','cleanup','deliver','final_cleanup'):
-        if outcome!='PASS' and name not in ('cleanup','final_cleanup'):continue
+        completed_delivery=(name=='deliver' and bool(getattr(session,'clips',[]))
+            and any(r['stage']=='cleanup' and r['outcome']=='PASS' for r in rows))
+        if outcome!='PASS' and name not in ('cleanup','final_cleanup') and not completed_delivery:continue
         began=time.monotonic();h.atomic(session.root/(name+'.intent.json'),dict(stage=name,startedAt=h.utc()))
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
         try:
             with j.Progress('promo-'+name):facts=getattr(session,name)()
             row=dict(stage=name,outcome='PASS',facts=facts)
         except (Exception,KeyboardInterrupt) as e:
-            code=str(e) if re.fullmatch('[A-Z][A-Z0-9_]{1,100}',str(e)) else 'PROMO_UNCERTAIN_REVIEW_REQUIRED'
-            outcome='PAUSED';row=dict(stage=name,outcome='BLOCKED',code=code,automaticResume=False)
+            failure=str(e) if re.fullmatch('[A-Z][A-Z0-9_]{1,100}',str(e)) else 'PROMO_UNCERTAIN_REVIEW_REQUIRED'
+            code=code or failure
+            outcome='PAUSED';row=dict(stage=name,outcome='BLOCKED',code=failure,automaticResume=False)
         row['seconds']=round(time.monotonic()-began,3);rows.append(row);h.atomic(session.root/(name+'.result.json'),row)
         print(json.dumps({k:row[k] for k in ('stage','outcome','seconds')}),flush=True)
     report=dict(outcome=outcome,code=code,stages=rows,candidate=CANDIDATE,recordingSession='RUN',
