@@ -24,7 +24,8 @@ def configuration(path):
     value = h.parse(path.read_bytes())
     fields = {'schemaVersion','scenario','mode','config','journey','workspace','nativeBuild',
               'nativeRunId','records','session','retireTest'}
-    h.require(set(value) == fields and value['schemaVersion'] == 1
+    media_fields={'dmg','remoteDmg','mediaRecords'}
+    h.require(set(value) in (fields,fields|media_fields) and value['schemaVersion'] == 1
               and value['scenario'] == 'promo-capture' and value['mode'] == 'fresh', 'PROMO_SESSION_PLAN_INVALID')
     for name in ('config','journey','workspace','nativeBuild','records'):
         p = Path(value[name]); h.require(p.is_absolute() and str(p) == value[name] and '..' not in p.parts,
@@ -47,6 +48,7 @@ class Session:
         self.context = {}; self.native = None; self.recorder = None; self.screen = None
         self.clips = []; self.marks = []; self.active = None; self.touched = False
         self.retirement_completed = False; self.reconciliations = []; self.master_owned = False
+        self.media=None;self.mount_owned=False
         self.master = Path('/Volumes/SDV-Dev/sdv/promo-capture')/plan['session']
         self.edits = Path.home()/'Claude/Projects/AosEdge promotion/video/capture/sessions'/plan['session']
         self.python = config['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
@@ -114,6 +116,18 @@ class Session:
         h.require(result['outcome'] == 'PASS',result.get('code','PROMO_CLOUD_PREFLIGHT_BLOCKED'))
         self.layout=self.normal_layout()
         self.disk_guard()
+        if 'dmg' in self.plan:
+            import campaign,ui_pilot
+            spec=campaign.media_input(Path(self.plan['dmg']),self.config,self.plan['remoteDmg'],self.transport['user'])
+            h.require(spec['sha256']==CANDIDATE['dmgSha256'] and spec['bytes']==CANDIDATE['dmgBytes'],'PROMO_MEDIA_PIN_CHANGED')
+            self.media=campaign.Media(self.transport,self.config,spec)
+            verified=ui_pilot.verified_media(Path(self.plan['mediaRecords']),spec)
+            h.require(verified is not None,'VERIFIED_MEDIA_REQUIRED')
+            if self.media.file_identity()!=verified['observations']['remoteIdentity']:
+                h.atomic(self.root/'media-consumer-reverification.json',self.media.transfer(reconcile=True))
+            self.mount_owned=not self.media.attached()
+            self.phase('media-mount','background: mounting the existing verified signed Setup input; nothing new on screen')
+            h.atomic(self.root/'media-mount.json',self.media.mount())
         import ui_m1
         self.tools, pin = ui_m1.prepare(self.transport,Path(self.plan['workspace']),Path(__file__).resolve().parents[2],
                                       self.python,allow_downloads=False)
@@ -377,7 +391,10 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
 
     def final_cleanup(self):
         h.require(self.recorder is None or self.recorder.close(),'PROMO_EXPORT_HELPER_EXIT_UNCONFIRMED')
-        return dict(exportHelperExited=True)
+        if self.mount_owned and self.media is not None:
+            self.media.remote('/usr/bin/hdiutil detach '+shlex.quote(str(Path(self.config['setupApp']).parent))+' >/dev/null')
+            h.require(not self.media.attached(),'PROMO_MEDIA_DETACH_UNCONFIRMED')
+        return dict(exportHelperExited=True,ownedMediaDetached=True)
 
 
 def execute(session):

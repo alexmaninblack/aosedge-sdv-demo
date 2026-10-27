@@ -43,6 +43,14 @@ class PartitionTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_final_cleanup_detaches_only_owned_media_after_helper_exit(self):
+        s=promo_session.Session.__new__(promo_session.Session);s.recorder=Mock();s.recorder.close.return_value=True
+        s.mount_owned=True;s.media=Mock();s.media.attached.return_value=False
+        s.config={'setupApp':'/Volumes/Exact/AosEdge SDV Lab Setup.app'}
+        self.assertTrue(s.final_cleanup()['ownedMediaDetached'])
+        self.assertEqual(s.media.remote.call_args.args[0],'/usr/bin/hdiutil detach /Volumes/Exact >/dev/null')
+        s.media.remote.reset_mock();s.mount_owned=False;s.final_cleanup();s.media.remote.assert_not_called()
+
     def test_phase_status_is_single_line_and_plain_hyphens(self):
         with directory(WORKSPACE) as root:
             s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.plan={'session':'promo-20261027-1500'}
