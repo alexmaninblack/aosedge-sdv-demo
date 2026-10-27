@@ -17,6 +17,17 @@ const cards={platform:'Vehicle Data Platform installed details',brake:'Brake ser
 export function moving(c) {return c?.fresh===true && c.held===false && c.mode==='AUTOPILOT' && c.speed>3;}
 export function stopped(c) {return c?.fresh===true && !c.held && c.mode==='SAFE_STOP' && c.speed>=0 && c.speed<.05 && c.brake>=.99;}
 export function emptyFactoryService(text) {return /Not installed|Service not observed/.test(text) && !/Capability V[123]|release\s+\d/i.test(text);}
+export function reconciledVdp(resume,operations,snapshot,platform) {
+  assert(resume?.stage==='connect-before-S1' && /^\d+\.\d+\.\d+$/.test(resume.version),'PROMO_RESUME_SCOPE_INVALID');
+  assert(operations.active===null && !operations.uncertain,'PROMO_RESUME_OWNER_NOT_IDLE');
+  for(const [id,action] of [[resume.publishRequest,'publish'],[resume.provisionRequest,'provision']]) {
+    const rows=operations.jobs.filter(j=>j.id===id && j.action===action && j.state==='COMPLETED');
+    assert(rows.length===1 && (action!=='publish' || rows[0].version===resume.version),'PROMO_RESUME_RECEIPT_CHANGED');
+  }
+  assert(snapshot.registrationComplete===true && platform.state==='CURRENT' && platform.value?.online==='ONLINE'
+    && platform.value.pendingVersion===resume.version && platform.value.installedVersion==='0.0.0','PROMO_RESUME_PENDING_VDP_REQUIRED');
+  return {version:resume.version,profile:'v1'};
+}
 export function recordKey(row) {return JSON.stringify([row.message.messageType,row.message.serviceVersion,row.message.eventId,row.backendReceivedAt]);}
 export function initialWindowArgs(bounds) {
   assert(bounds && Object.keys(bounds).sort().join(',')==='height,left,top,width'
@@ -175,6 +186,10 @@ export async function run(input) {
       }catch{failed='PROMO_UNARMED_MUTATION_REFUSED';return route.abort();}});
     await page.goto(origin+'/#native-browser');session=(await read('operations')).sessionId;
     assert((await read('snapshot')).runId===input.browserTest,'PROMO_BROWSER_BINDING_CHANGED');
+    if(input.plan.resume){
+      releases.platform=reconciledVdp(input.plan.resume,await read('operations'),await read('snapshot'),await read('platform'));
+      await capture({action:'phase',event:{phase:'resume-connect',visible:'Presenter and simulator retained; continuing verified provisioned Test before S1'}});
+    }else{
     await capture({action:'calibration'});
     await segment('S0',async()=>{await button('Vehicle').click();await expect(button(cards.platform)).toContainText(/Factory (baseline|slot)/);
       await expect(button(cards.platform)).not.toContainText(/Capability V[123]/);
@@ -184,6 +199,8 @@ export async function run(input) {
     // session's latest VDP. Preparation is deliberately outside S1 footage.
     await publish('platform','v1');
     await confirmed({action:'provision'},()=>button('Provision to Test').click(),'Provision Test Vehicle');
+    }
+    await button('Vehicle').click();
     await confirmed({action:'connect-test'},()=>button('Connect in Manual').click(),'Connect in Manual');
     const handlers={
       S1:()=>vdp('v1',true),S2:()=>service('brake','v1',{first:true,motion:true}),

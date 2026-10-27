@@ -217,6 +217,15 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(recorder.pull.call_args.args[1],s.edits/'early')
             s.edit_folder()
 
+    def test_warm_recovery_reuses_the_existing_verified_export_without_submitting_it_again(self):
+        s=promo_session.Session.__new__(promo_session.Session);recorder=Mock()
+        media={'fps':30,'cfrVerified':True,'codec':'H.264'}
+        clip=dict(segment='S0',events=[],recording={},completion={'durationSeconds':8},
+                  recorder=recorder,existingMedia={'S0':media})
+        outputs,names,marks=s.render_clip(clip)
+        recorder.export.assert_not_called();self.assertTrue(outputs[0]['cfrVerified'])
+        self.assertEqual(names,['S0.mp4','S0-media.json']);self.assertEqual(marks,[])
+
     def test_film_failure_delivers_only_completed_clips_after_verified_cleanup(self):
         with directory(WORKSPACE) as root:
             fake=Mock();fake.root=root;fake.edits=root/'absent';fake.clips=[{'segment':'S0'}]

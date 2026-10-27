@@ -310,7 +310,7 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
                 m=observed_mark(e,clip['recording'],segment=segment,video_file=part['name']+'.mp4',trim_start=part['start'],trim_end=part['end'])
                 marks.append(m);stills.append(dict(name=part['name']+'-'+str(i+1)+'-'+e['mark'],t=m['t']))
             if segment=='calibration':stills=[dict(name='calibration',t=7.5)]
-            media=clip.get('calibrationMedia') or clip['recorder'].export(part['name'],part['end']-part['start'],stills,start=part['start'])
+            media=clip.get('calibrationMedia') or clip.get('existingMedia',{}).get(part['name']) or clip['recorder'].export(part['name'],part['end']-part['start'],stills,start=part['start'])
             outputs.append(dict(segment=segment,file=part['name']+'.mp4',**media))
             names += [part['name']+'.mp4',part['name']+'-media.json']+[s['name']+'.png' for s in stills]
         clip['rendered']=(outputs,names,marks)
@@ -334,6 +334,7 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         self.native=Live(self.transport,self.config,test,Path(self.plan['nativeBuild']),self.root,self.plan['nativeRunId'],scenario='promo-capture')
         filming_plan=capture_plan(self.request)
         if getattr(self,'retain_demo_on_failure',False) is True:filming_plan['retainDemoOnFailure']=True
+        if getattr(self,'film_resume',None):filming_plan['resume']=self.film_resume
         code=ui_m1.execute(self.transport,self.tools,dict(test=test,browserTest=initial['browserRunId'],
             nativeRunner=True,windowBounds=dict(zip(('left','top','width','height'),self.layout['browserBounds'])),
             plan=filming_plan),ui_records,

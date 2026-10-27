@@ -3,8 +3,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {PassThrough} from 'node:stream';
-import {moving,stopped,offlineRecords,recordKey,initialWindowArgs,emptyFactoryService} from './promo_ui.mjs';
+import {moving,stopped,offlineRecords,recordKey,initialWindowArgs,emptyFactoryService,reconciledVdp} from './promo_ui.mjs';
 import {readBroker} from './ui_read_broker.mjs';
+test('warm connection skips completed publication and provisioning only for the exact pending release',()=>{
+  const resume={stage:'connect-before-S1',version:'123.0.0',publishRequest:'published',provisionRequest:'provisioned'};
+  const ops={active:null,uncertain:false,jobs:[{id:'published',action:'publish',state:'COMPLETED',version:'123.0.0'},
+    {id:'provisioned',action:'provision',state:'COMPLETED'}]};
+  const snapshot={registrationComplete:true};
+  const platform={state:'CURRENT',value:{online:'ONLINE',pendingVersion:'123.0.0',installedVersion:'0.0.0'}};
+  assert.deepEqual(reconciledVdp(resume,ops,snapshot,platform),{version:'123.0.0',profile:'v1'});
+  assert.throws(()=>reconciledVdp({...resume,publishRequest:'different'},ops,snapshot,platform),/RECEIPT_CHANGED/);
+  assert.throws(()=>reconciledVdp(resume,{...ops,active:'busy'},snapshot,platform),/NOT_IDLE/);
+  assert.throws(()=>reconciledVdp(resume,ops,{registrationComplete:false},platform),/PENDING_VDP_REQUIRED/);
+  assert.throws(()=>reconciledVdp(resume,ops,snapshot,{...platform,value:{...platform.value,installedVersion:'123.0.0'}}),/PENDING_VDP_REQUIRED/);
+});
 test('fresh unprovisioned Factory service slots use the actual pinned wording',()=>{
   assert(emptyFactoryService('Brake Health Service not observed Independent service'));
   assert(emptyFactoryService('Tire Health Not installed Independent service'));
