@@ -52,6 +52,7 @@ export async function run(input) {
   }
   async function hold(seconds){const end=performance.now()+seconds*1000;while(performance.now()<end){await guard(true);await new Promise(r=>setTimeout(r,250));}}
   async function operate(expected,click,budget=420000) {
+    await capture({action:'phase',event:{phase:expected.action,visible:(active?'recording '+active+': ':'background: ')+expected.action+'; Presenter visible'}});
     await guard(true);await until(async()=>idle(await read('operations'),session),'PROMO_OWNER_NOT_IDLE',30000);
     assert(armed===null,'PROMO_ACTION_ARMED');armed=expected;const count=sent.length;
     const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url()===origin+'/api/presenter/operations',{timeout:12000});

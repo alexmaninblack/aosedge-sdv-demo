@@ -46,13 +46,35 @@ class Session:
         self.runner = j.Runner(journal, j.Remote(transport,config))
         self.context = {}; self.native = None; self.recorder = None; self.screen = None
         self.clips = []; self.marks = []; self.active = None; self.touched = False
+        self.retirement_completed = False; self.reconciliations = []; self.master_owned = False
         self.master = Path('/Volumes/SDV-Dev/sdv/promo-capture')/plan['session']
         self.edits = Path.home()/'Claude/Projects/AosEdge promotion/video/capture/sessions'/plan['session']
         self.python = config['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
 
+    def phase(self,name,visible):
+        if not self.master_owned:
+            h.require(not self.master.exists(),'PROMO_DELIVERY_ALREADY_EXISTS')
+            self.master.mkdir(parents=True,mode=0o700)
+            h.atomic(self.master/'delivery-owner.json',dict(session=self.plan['session'],records=str(self.root)))
+            self.master_owned=True
+        row=dict(phase=name,utc=h.utc(),visible=visible.replace('\u2014','-').replace('\u2013','-'))
+        pending=self.master/'session-status.pending'
+        with pending.open('x') as stream:stream.write(json.dumps(row,ensure_ascii=True)+'\n')
+        pending.replace(self.master/'session-status.json')
+
     def step(self, identity, kind, args=None, timeout=360):
-        row = self.runner.run_step(dict(id=identity,kind=kind,args=args or {},timeout=timeout),self.context)
+        self.phase(identity,'background: '+identity+'; '+('Presenter and simulator may be visible' if self.context.get('runId') else 'preparing the fresh Test'))
+        spec=dict(id=identity,kind=kind,args=args or {},timeout=timeout)
+        row = self.runner.run_step(spec,self.context)
         self.context = j.context_from(h.read_attempts(self.root))
+        if row['outcome']!='PASS' and kind in ('presenter','presenter-start','shutdown') and row.get('prepared'):
+            # Existing worker reconcile modes only read the journaled operation;
+            # they never submit it again, including after a COMPLETED post-check failure.
+            resolved=self.runner.run_step(spec,self.context,previous=row)
+            if resolved['outcome']=='PASS':
+                self.reconciliations.append(dict(step=identity,originalCode=row.get('code'),outcome='PASS',actionReplayed=False))
+                h.atomic(self.root/'reconciliations.json',self.reconciliations)
+            row=resolved;self.context=j.context_from(h.read_attempts(self.root))
         h.require(row['outcome'] == 'PASS', 'PROMO_'+identity.upper().replace('-','_')+'_UNCONFIRMED')
         return row.get('observations',{}).get('facts',{})
 
@@ -71,7 +93,7 @@ class Session:
                   and self.config['image'] == '6.1.1-maninblack.42/main-qemuarm64'
                   and self.config.get('cloudDomain') == 'aoscloud.io' and self.config.get('cloudOwners')
                   and 'retainedTest' not in self.config, 'PROMO_EXACT_FRESH_PRODUCTION_SCOPE_REQUIRED')
-        h.require(not self.master.exists() and not self.edits.exists(),'PROMO_DELIVERY_ALREADY_EXISTS')
+        h.require(self.master_owned and not self.edits.exists(),'PROMO_DELIVERY_ALREADY_EXISTS')
         # Native build receipt must bind current qualification source, not merely
         # the same bundle ID. Do not compile/sign/install as a surprise here.
         from native_ui_live import BUNDLE, SIGNER
@@ -146,8 +168,9 @@ try:
    from aosedge_demo_orchestrator.models import OperationRequest
    raw=w.app.execute(OperationRequest('demo','retire')).to_dict()
    require(raw['state']=='COMPLETED','PROMO_RETIREMENT_UNCONFIRMED_NO_REPLAY')
+   retired=REQUEST['expectedRun'];w.request['expectedRun']=None
    require(w.binding(allow_empty=True) is None,'PROMO_RETIREMENT_STILL_BOUND')
-   answer=dict(outcome='PASS',retiredTest=REQUEST['expectedRun'],normalLifecycle=True,productionPreserved=True)
+   answer=dict(outcome='PASS',retiredTest=retired,normalLifecycle=True,productionPreserved=True,expectedTest=None)
 except Exception as e:answer=dict(outcome='UNCERTAIN',code=fixed_code(str(e)) or 'PROMO_RETIREMENT_UNCERTAIN_NO_REPLAY')
 print(json.dumps(answer))
 '''
@@ -155,6 +178,7 @@ print(json.dumps(answer))
             value=h.parse(h.remote(self.transport,shlex.quote(self.python)+" -I -B - <<'PROMO_RETIRE'\n"+program+'\nPROMO_RETIRE\n',timeout=600))
         h.atomic(self.root/'retirement.result.json',value)
         h.require(value['outcome']=='PASS',value.get('code','PROMO_RETIREMENT_UNCERTAIN_NO_REPLAY'))
+        self.retirement_completed=True
         return value
 
     def prepare(self):
@@ -199,7 +223,10 @@ print(json.dumps(answer))
     def capture(self,args):
         from promo_recorder import Recorder
         action=args.get('action');segment=args.get('segment')
-        h.require(action in ('guard','calibration','start','mark','stop'),'PROMO_CAPTURE_ACTION_INVALID')
+        h.require(action in ('guard','calibration','start','mark','stop','phase'),'PROMO_CAPTURE_ACTION_INVALID')
+        if action=='phase':
+            event=args['event'];h.require(set(event)=={'phase','visible'} and all(isinstance(v,str) and len(v)<512 for v in event.values()),'PROMO_PHASE_INVALID')
+            self.phase(event['phase'],event['visible']);return dict(recorded=True)
         if action=='guard':return self.recorder.guard() if self.active else self.probe()
         if action=='calibration':
             h.require(self.recorder is None,'PROMO_CALIBRATION_ALREADY_ATTEMPTED')
@@ -212,6 +239,7 @@ print(json.dumps(answer))
             self.early_still(self.clips[-1])
             return dict(outcome='PASS',media=media,legibility='HUMAN_REVIEW_REQUIRED_AT_100_PERCENT_AND_2X')
         if action=='start':
+            self.phase(segment,'starting '+segment+' capture; Presenter, Driving Control and CARLA in their usual layout')
             h.require(self.active is None and segment not in [r['segment'] for r in self.clips]
                       and segment in ['calibration']+[r['id'] for r in capture_plan(self.request)['segments']],'PROMO_SEGMENT_REPLAY_REFUSED')
             self.disk_guard();self.screen=self.probe();private=self.root/segment;private.mkdir(mode=0o700)
@@ -219,10 +247,12 @@ print(json.dumps(answer))
             self.active=dict(segment=segment,events=[],private=private)
             recording=self.recorder.start(self.screen,15 if segment=='calibration' else 1800)
             self.active['recording']=recording
+            self.phase(segment,'recording '+segment+'; unchanged native display')
             # Recording is live; observation readiness and dialog facts are warn-only.
             return self.recorder.guard()
         h.require(self.active and self.active['segment']==segment,'PROMO_CAPTURE_SEGMENT_MISMATCH')
         if action=='mark':
+            self.phase(segment+'-'+args['event']['mark'],'recording '+segment+'; observed '+args['event']['mark']+' in '+args['event']['seen_in'])
             self.recorder.guard()
             # Stamp the observed-effect receipt on M1's verified mach clock.
             # Node hrtime's arbitrary origin is retained only as diagnostics;
@@ -302,7 +332,7 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
             # Normal shutdown reconciles uncertain owners and restores a still-OFF
             # network as cleanup only. It never counts as S6's filmed ON press.
             self.context=j.context_from(h.read_attempts(self.root))
-            if not self.context.get('runId') and self.plan['retireTest']:
+            if not self.context.get('runId') and self.plan['retireTest'] and not self.retirement_completed:
                 self.context['runId']=self.plan['retireTest']
             try:self.step('promo-shutdown','shutdown',timeout=150);checks['demoStopped']=True
             except Exception:checks['demoStopped']=False;errors.append('demoStopped')
@@ -311,7 +341,7 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         return dict(**checks,dataPreserved=True,finishExecuted=False,dockerEnginePreserved=True)
 
     def deliver(self):
-        self.master.mkdir(parents=True,mode=0o700);self.edit_folder()
+        self.edit_folder()
         outputs=[]
         for clip in self.clips:
             recorder=clip['recorder'];self.recorder=recorder;segment=clip['segment'];duration=clip['completion']['durationSeconds']
@@ -326,7 +356,7 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         h.atomic(self.edits/'media.json',outputs)
         (self.edits/'report.md').write_text('# R-001 capture\n\nCandidate: '+CANDIDATE['version']+'\n\n'
             'Native resolution; 30 fps CFR H.264, fixed 24 Mbps, numbered parts at most 90 seconds; every file checked below 400 MB. '
-            'S0–S7 marks use M1 host-clock observed effects and recorder first-frame PTS. '
+            'S0-S7 marks use M1 host-clock observed effects and recorder first-frame PTS. '
             'S7 billboard review and calibration text legibility at 100% / 2× remain human review gates. '
             'Offline-advice absence, if observed, is recorded in promo-events.jsonl; do not claim offline advice in that case. '
             'Normal Stop-and-keep-data and independent owner/listener exit checks completed before export.\n')
@@ -340,6 +370,9 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         preflight=[h.parse(p.read_bytes()) for p in sorted(self.root.glob('guard-preflight-*.json'))]
         h.atomic(self.edits/'guard-preflight.json',preflight)
         append_guard_report(self.edits/'report.md',None,'preflight',rows=preflight)
+        h.atomic(self.edits/'reconciliations.json',self.reconciliations)
+        with (self.edits/'report.md').open('a') as stream:
+            stream.write('\nRead-only reconciliations: '+json.dumps(self.reconciliations)+'\n')
         return dict(masterFolder=str(self.master),editFolder=str(self.edits),files=len(outputs),marks=len(self.marks))
 
     def final_cleanup(self):
@@ -354,6 +387,7 @@ def execute(session):
         completed_delivery=(name=='deliver' and bool(getattr(session,'clips',[]))
             and any(r['stage']=='cleanup' and r['outcome']=='PASS' for r in rows))
         if outcome!='PASS' and name not in ('cleanup','final_cleanup') and not completed_delivery:continue
+        if isinstance(session,Session):session.phase(name,dict(preflight='background: checking the stopped M1 and Cloud scope',retire='background: reconcile old Test retirement if present',prepare='background: preparing fresh Factory Test',film='Presenter and simulator ready; preparing capture',cleanup='background: stopping owned demo and keeping data',deliver='background: demo stopped; exporting and delivering footage',final_cleanup='background: verifying export helper exit')[name])
         began=time.monotonic();h.atomic(session.root/(name+'.intent.json'),dict(stage=name,startedAt=h.utc()))
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
         try:
@@ -369,5 +403,20 @@ def execute(session):
                 cleanupConfirmed=all(any(r['stage']==n and r['outcome']=='PASS' for r in rows)
                                      for n in ('cleanup','final_cleanup')),automaticResume=False)
     h.atomic(session.root/'promo-report.json',report)
+    if isinstance(session,Session):
+        report['reconciliations']=session.reconciliations
+        report['segments']=[dict(segment=s['id'],status='recorded' if any(c['segment']==s['id'] for c in session.clips)
+            else 'partial' if session.active and session.active['segment']==s['id'] else 'not-recorded',
+            reason=None if any(c['segment']==s['id'] for c in session.clips) else code)
+            for s in capture_plan(session.request)['segments']]
+        h.atomic(session.root/'promo-report.json',report)
+        session.edit_folder()
+        if not (session.edits/'report.md').exists():(session.edits/'report.md').write_text('# R-001 capture\n\nNo completed footage delivered.\n')
+        with (session.edits/'report.md').open('a') as stream:stream.write('\nFinal session result: '+json.dumps(report)+'\n')
     if session.edits.exists():h.atomic(session.edits/'promo-report.json',report)
+    if isinstance(session,Session):
+        session.phase(outcome.lower(),('demo stopped' if report['cleanupConfirmed'] else 'cleanup unconfirmed')+'; '+outcome.lower()+'; '+(code or 'all requested segments delivered'))
+        if session.edits.exists():
+            from promo_recorder import normalize_promotion_text
+            normalize_promotion_text(session.edits)
     return 0 if outcome=='PASS' else 2

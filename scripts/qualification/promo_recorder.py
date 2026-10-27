@@ -13,13 +13,23 @@ import remote_harness as h
 from promo_capture_build import APP
 
 
+def normalize_promotion_text(root):
+    for path in root.rglob('*'):
+        if path.is_file() and path.suffix in ('.md','.json','.jsonl'):
+            text=path.read_text();clean=text.replace('\u2014','-').replace('\u2013','-')
+            if clean!=text:
+                pending=path.with_name(path.name+'.text-pending')
+                with pending.open('x') as stream:stream.write(clean)
+                pending.replace(path)
+
+
 def append_guard_report(report, log, segment, recording=None, duration=None, *, rows=None):
     """Retain every observation with M1 video offsets; warning evidence never gates capture."""
     from promo_capture_campaign import media_parts
     first=(recording or {}).get('firstFrameHostSeconds')
     parts=media_parts(duration,segment) if duration else []
     with report.open('a') as output:
-        output.write('\nGuard observations — WARN_ONLY; frame review and retakes are manual.\n\n```jsonl\n')
+        output.write('\nGuard observations - WARN_ONLY; frame review and retakes are manual.\n\n```jsonl\n')
         def emit(values):
             for original in values:
                 row=dict(original,segment=segment,blocking=False)
