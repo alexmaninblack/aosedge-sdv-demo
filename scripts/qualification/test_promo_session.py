@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from build_scratch import directory
 import promo_capture_campaign as promo
 import promo_session
+import promo_recorder
 import ui_native_gate as gate
 import ui_m1
 
@@ -42,6 +43,36 @@ class PartitionTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_preflight_capture_permission_succeeds_without_accessibility_or_dialog_clear(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.transport={}
+            facts=dict(screenRecordingPermitted=True,dialogGuardReady=False,
+                dialogGuardCode='DIALOG_GUARD_ACCESSIBILITY_REQUIRED',unsafeSurfaceVisible=True,unlocked=False)
+            with patch('promo_capture_install.permission_probe',return_value=facts),patch('promo_capture_install.helper_root',return_value='/unit'):
+                self.assertEqual(s.probe(),facts)
+            self.assertEqual(len(list(root.glob('guard-preflight-*.json'))),1)
+
+    def test_every_guard_observation_and_query_error_is_warn_only(self):
+        with directory(WORKSPACE) as root:
+            recorder=promo_recorder.Recorder.__new__(promo_recorder.Recorder);recorder.records=root
+            for code in ['CLEAR','SYSTEM_DIALOG_VISIBLE','DIALOG_GUARD_ACCESSIBILITY_REQUIRED',
+                         'DIALOG_GUARD_HEARTBEAT_STALE','DIALOG_GUARD_NOT_READY']:
+                recorder.remote=Mock(return_value=dict(code=code,axErrors=[-25211,-25204],role='AXSheet'))
+                result=recorder.guard();self.assertFalse(result['blocking']);self.assertEqual(result['code'],code)
+                self.assertEqual(result['axErrors'],[-25211,-25204])
+            recorder.remote=Mock(side_effect=ValueError('READ_FAILED'))
+            self.assertFalse(recorder.guard()['blocking'])
+
+    def test_guard_report_retains_dialog_and_error_with_exact_part_video_time(self):
+        with directory(WORKSPACE) as root:
+            report=root/'report.md';log=root/'guard.jsonl'
+            row=dict(hostSeconds=1095,role='AXDialog',title='Allow',owner='System',bounds={'X':1},axErrors=[-25211],blocking=True)
+            log.write_text(json.dumps(row)+'\n')
+            promo_recorder.append_guard_report(report,log,'S1',dict(firstFrameHostSeconds=1000),120)
+            value=json.loads(report.read_text().split('```jsonl\n')[1].split('\n```')[0])
+            self.assertEqual(value['video_file'],'S1-part02.mp4');self.assertEqual(value['t'],5)
+            self.assertEqual(value['title'],'Allow');self.assertEqual(value['axErrors'],[-25211]);self.assertFalse(value['blocking'])
+
     def test_retirement_works_with_presenter_stopped_and_dispatches_only_once(self):
         with directory(WORKSPACE) as root:
             test='01234567-89ab-cdef-0123-456789abcdef'

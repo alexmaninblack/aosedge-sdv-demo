@@ -183,7 +183,7 @@ class InstallSigningGate(unittest.TestCase):
         reconcile.assert_called_once();probe.assert_not_called()
         self.assertTrue(report['cleanupConfirmed']);self.assertEqual(report['cloudCalls'],0)
 
-    def test_dialog_or_accessibility_refusal_never_reports_permission_ready(self):
+    def test_dialog_or_accessibility_observation_never_blocks_screen_permission_ready(self):
         for code in ('SYSTEM_DIALOG_VISIBLE','DIALOG_GUARD_ACCESSIBILITY_REQUIRED'):
             with self.subTest(code=code), scratch_directory(WORKSPACE) as root, contextlib.redirect_stdout(io.StringIO()):
                 with patch.object(installer,'preflight',return_value={}), \
@@ -191,9 +191,10 @@ class InstallSigningGate(unittest.TestCase):
                      patch.object(installer,'permission_probe',return_value=dict(helperExited=True,
                          screenRecordingPermitted=True,dialogGuardReady=False,dialogGuardCode=code)), \
                      patch.object(installer,'remote_python',return_value=json.dumps(dict(helperExited=True,buildProcessesExited=True))):
-                    self.assertEqual(installer.execute({'user':'tester'}, {}, root, 'unit', reconcile=True),2)
+                    self.assertEqual(installer.execute({'user':'tester'}, {}, root, 'unit', reconcile=True),0)
                 report=json.loads((root/'install-report.json').read_text())
-                self.assertEqual(report['code'],code);self.assertEqual(report['outcome'],'BLOCKED')
+                self.assertEqual(report['outcome'],'PASS')
+                self.assertEqual(report['permission']['dialogGuardCode'],code)
 
     def test_reconciliation_never_rebuilds_or_replays_key_use(self):
         with scratch_directory(WORKSPACE) as root, contextlib.redirect_stdout(io.StringIO()):

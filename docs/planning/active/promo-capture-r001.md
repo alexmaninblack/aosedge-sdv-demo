@@ -61,12 +61,16 @@ is changed. No binary is downloaded by the promotion scenario.
   H.264 stays at 24 Mbps; parts are at most 90 seconds on frame boundaries
   (270 MB nominal payload). Every encoded file must actually be under
   400,000,000 bytes; oversize fails rather than silently lowering motion quality.
-- Read-only Accessibility checks inspect windows/sheets/modal roles at preflight
-  and every 250 ms. OCR checks the first frame before writing and subsequently
-  runs at most every 500 ms off the encoder queue. The recurring private-window-
-  picker wording is included. Guard loss, alert or consent pauses the campaign,
-  marks that entire clip unusable, preserves evidence and invokes normal
-  Stop-and-keep-data. It never dismisses a dialog or resumes automatically.
+- Read-only dialog observations run at preflight and every 250 ms, starting
+  from on-screen CG windows and querying only their owners. OCR observes consent
+  wording and advice, including on the first frame. Under the accepted 14:03
+  decision all dialog, OCR, missing Accessibility and target AX-error results are
+  **warn-only**. They cannot reject frames, fail capture preflight or pause a
+  segment. Own Screen Recording permission and signature remain required.
+  Every scan retains owner, role/title, bounds, AX errors, M1 host time and video
+  offset in JSONL evidence; delivered `report.md` maps it to the relevant part.
+  Preflight observations have no video timestamp. Claude reviews every segment
+  for actual dialogs and decides retakes. The helper never dismisses a dialog.
 - The capture helper remains windowless: no activation, layout, keyboard/mouse,
   audio or Cloud API. The independent UI runner performs authorized demo input.
   Recommendation OCR is limited to the visible telemetry half of Driving
@@ -141,9 +145,8 @@ through the existing entries, reconcile signatures, then grant **AosEdge Promo
 Capture** in **System Settings → Privacy & Security → Accessibility** as well as
 **Screen & System Audio Recording** if requested. Keep M1 unlocked, powered, and
 its usual layout; close Settings/Terminal before the scenario. Do not move windows
-or provide input during filming. If macOS prompts, the guard pauses: Alex can
-resolve the named permission, and a subsequent explicit instruction can choose
-the next attempt. Review calibration text at 100%/2× and S7 for brand billboards.
+or provide input during filming. Dialogs are recorded as warnings for subsequent
+frame review and retakes. Review calibration text at 100%/2× and S7 for brand billboards.
 Moving CARLA cadence/quality, guard performance/coverage, small text and full
 fresh-session effects remain M1 qualification gates, not inherited unit passes.
 
@@ -156,12 +159,15 @@ list. The accepted correction exempts only owner `MenuBarAgent`, bundle
 `com.apple.MenuBarAgent`, that exact role/subrole, an empty title, an explicitly
 false modal flag, and bounds equal to the main display's menu-bar strip. The
 strip is derived from the display and its normal screen work area; unavailable
-geometry grants no exemption. Child sheets are still inspected. Other dialogs,
-modal windows, alerts and consent wording retain their existing pause behavior.
+geometry grants no exemption. Child sheets are still inspected. Since the 14:03
+decision, all these classifications are retained as warnings and none blocks.
 
 Development-Mac ARM64 compilation and the pure `--guard-self-test` pass the exact
 case and reject changed owner, bundle, role, subrole, title, modal state and
-geometry. All 128 qualification Python unit tests pass. These are unit checks;
+geometry. All 131 qualification Python unit tests pass, including missing AX
+permission, target-query errors, warning-only preflight and exact report offsets.
+Native guard fixtures retain synthetic on-screen dialogs, sheets and alerts as
+non-blocking observations. These are unit checks;
 the new helper requires M1 signing and read-only permission/guard reconciliation
 before recording. The product candidate and Native UI Runner remain unchanged.
 
@@ -169,5 +175,5 @@ The existing helper-install entry now supports `--prepare-signing`: it compiles
 on M1, prepares the exact operator `.command`, and stops without signing or
 launching the new helper. This avoids another SSH key-use attempt when operator
 signing is required. `--reconcile-signature` keeps its read-only signature and
-permission behavior. Its result now also blocks when Accessibility or the dialog
-guard is unavailable, instead of reporting ready from Screen Recording alone.
+permission behavior. Accessibility and dialog observations are reported, never
+installation or capture blockers. No recording session runs in this rebuild job.

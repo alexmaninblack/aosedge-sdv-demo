@@ -13,6 +13,30 @@ import remote_harness as h
 from promo_capture_build import APP
 
 
+def append_guard_report(report, log, segment, recording=None, duration=None, *, rows=None):
+    """Retain every observation with M1 video offsets; warning evidence never gates capture."""
+    from promo_capture_campaign import media_parts
+    first=(recording or {}).get('firstFrameHostSeconds')
+    parts=media_parts(duration,segment) if duration else []
+    with report.open('a') as output:
+        output.write('\nGuard observations — WARN_ONLY; frame review and retakes are manual.\n\n```jsonl\n')
+        def emit(values):
+            for original in values:
+                row=dict(original,segment=segment,blocking=False)
+                host=row.get('hostSeconds')
+                elapsed=host-first if isinstance(host,(int,float)) and isinstance(first,(int,float)) else None
+                part=next((p for p in parts if elapsed is not None and p['start']<=elapsed<p['end']),None)
+                row.update(video_file=part['name']+'.mp4' if part else None,
+                           t=round(elapsed-part['start'],6) if part else elapsed)
+                output.write(json.dumps(row,sort_keys=True)+'\n')
+        if rows is not None:emit(rows)
+        else:
+            try:
+                with log.open() as source:emit(json.loads(line) for line in source if line.strip())
+            except (OSError,ValueError):output.write(json.dumps(dict(code='GUARD_EVIDENCE_UNAVAILABLE',blocking=False))+'\n')
+        output.write('```\n')
+
+
 class Recorder:
     def __init__(self, transport, session, records):
         from promo_capture_install import helper_root
@@ -102,7 +126,8 @@ else:
         return value
 
     def guard(self):
-        value = self.remote('''
+        try:
+            value = self.remote('''
 import json,pathlib,time
 root=pathlib.Path(ROOT)
 if (root/'pause.json').exists():print((root/'pause.json').read_text())
@@ -114,7 +139,15 @@ elif (root/'guard-state.json').exists():
  print(json.dumps(v))
 else:print(json.dumps(dict(code='DIALOG_GUARD_NOT_READY')))
 ''')
-        h.require(value.get('code') == 'CLEAR', value.get('code', 'DIALOG_GUARD_UNAVAILABLE'))
+        except (OSError,ValueError,subprocess.SubprocessError):
+            value=dict(code='GUARD_OBSERVATION_UNAVAILABLE')
+        # Missing trust, a dialog, AX errors, stale/missing evidence and OCR are
+        # observations only. Technical recording failures are reconciled by finish.
+        value.update(mode='WARN_ONLY',blocking=False)
+        try:
+            with (self.records/'guard-host-observations.jsonl').open('a') as stream:
+                stream.write(json.dumps(value,sort_keys=True)+'\n')
+        except OSError:value['hostEvidenceCode']='GUARD_HOST_EVIDENCE_UNAVAILABLE'
         return value
 
     def export(self, name, duration, stills, *, start=0):
