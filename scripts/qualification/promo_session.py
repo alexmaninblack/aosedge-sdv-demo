@@ -95,7 +95,9 @@ class Session:
                   and self.config['image'] == '6.1.1-maninblack.42/main-qemuarm64'
                   and self.config.get('cloudDomain') == 'aoscloud.io' and self.config.get('cloudOwners')
                   and 'retainedTest' not in self.config, 'PROMO_EXACT_FRESH_PRODUCTION_SCOPE_REQUIRED')
-        h.require(self.master_owned and not self.edits.exists(),'PROMO_DELIVERY_ALREADY_EXISTS')
+        h.require(self.master_owned and (not self.edits.exists() or getattr(self,'continuing',False)),
+                  'PROMO_DELIVERY_ALREADY_EXISTS')
+        if getattr(self,'continuing',False):self.edit_folder()
         # Native build receipt must bind current qualification source, not merely
         # the same bundle ID. Do not compile/sign/install as a surprise here.
         from native_ui_live import BUNDLE, SIGNER
@@ -112,7 +114,7 @@ class Session:
         from promo_capture_install import remote_python
         remote_python(self.transport,"import subprocess;names=subprocess.run(['/bin/ps','-axo','comm='],capture_output=True,text=True,check=True).stdout.splitlines();assert not any(n.endswith('/AosEdge Promo Capture.app/Contents/MacOS/PromoCapture') or n.endswith('/Native UI Runner.app/Contents/MacOS/NativeUIRunner') for n in names),'PROMO_OTHER_HELPER_ACTIVE'",15)
         self.screen = self.probe()
-        result = preflight(self.transport,self.config,self.plan['retireTest'],self.plan['nativeRunId'])
+        result = preflight(self.transport,self.config,self.context.get('runId',self.plan['retireTest']),self.plan['nativeRunId'])
         h.require(result['outcome'] == 'PASS',result.get('code','PROMO_CLOUD_PREFLIGHT_BLOCKED'))
         self.layout=self.normal_layout()
         self.disk_guard()
@@ -135,7 +137,7 @@ class Session:
         return dict(candidate=CANDIDATE,screen=self.screen,compatibility=result['facts'],testPolicy='FRESH_FACTORY')
 
     def normal_layout(self):
-        payload=dict(config=self.config,kind='observe',args={},phase='observe',requestId=str(uuid4()),expectedRun=self.plan['retireTest'])
+        payload=dict(config=self.config,kind='observe',args={},phase='observe',requestId=str(uuid4()),expectedRun=self.context.get('runId',self.plan['retireTest']))
         program=j.WORKER.read_text()+'\nREQUEST='+repr(payload)+'''
 answer=None
 try:
@@ -257,7 +259,7 @@ print(json.dumps(answer))
             h.require(self.active is None and segment not in [r['segment'] for r in self.clips]
                       and segment in ['calibration']+[r['id'] for r in capture_plan(self.request)['segments']],'PROMO_SEGMENT_REPLAY_REFUSED')
             self.disk_guard();self.screen=self.probe();private=self.root/segment;private.mkdir(mode=0o700)
-            self.recorder=Recorder(self.transport,self.plan['session']+'-'+segment.lower(),private)
+            self.recorder=Recorder(self.transport,getattr(self,'capture_session',self.plan['session'])+'-'+segment.lower(),private)
             self.active=dict(segment=segment,events=[],private=private)
             recording=self.recorder.start(self.screen,15 if segment=='calibration' else 1800)
             self.active['recording']=recording
