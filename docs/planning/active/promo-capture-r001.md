@@ -149,6 +149,13 @@ for operator classification rather than triggering an automatic teardown.
 The promotion unit suite covers this retention policy and normal successful
 cleanup order. Native helper bytes and signing are unchanged.
 
+Warm recovery before S1 validates the exact completed publication and provision
+request IDs, Cloud Online, Factory `0.0.0` installed and the expected v1 pending.
+It then navigates to Vehicle and connects in Manual, skipping calibration, S0,
+publication and provisioning. The current controller, simulator and Presenter
+owners are reused. Completed calibration/S0 exports use their existing verified
+receipts, avoiding another render submission. Their prior evidence is retained.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:
