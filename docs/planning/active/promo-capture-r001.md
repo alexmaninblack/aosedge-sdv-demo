@@ -107,6 +107,15 @@ status with visible-state context under the master session folder. Promotion
 text delivery uses plain hyphens. These changes pass 136 Python and four promo
 JavaScript unit tests; they change no native helper or product bytes.
 
+The stopped no-Test attempt also exposed an unmounted Setup input: no subject
+operation had dispatched. The promo plan can carry the existing campaign's
+`dmg`, `remoteDmg` and `mediaRecords` fields. Preflight reuses its verified consumer
+receipt, mounts the exact signed candidate read-only through `campaign.Media`,
+and keeps that input available for subject setup and normal shutdown. Final
+cleanup detaches only a mount owned by this run. It performs no installation,
+download, rebuild or signing. The 137 Python unit tests include mount ownership
+and detach behavior.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:
