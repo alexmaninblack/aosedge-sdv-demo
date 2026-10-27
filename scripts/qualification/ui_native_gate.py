@@ -11,7 +11,7 @@ from uuid import UUID
 import remote_harness as h
 
 FIELDS = {'schemaVersion', 'stage', 'action', 'test', 'sessionId', 'state'}
-ACTIONS = {'Safe Stop', 'Brake maneuver', 'Tire maneuver', 'Return to road', 'Autopilot'}
+ACTIONS = {'Safe Stop', 'Brake maneuver', 'Tire maneuver', 'Return to road', 'Autopilot', 'External network'}
 CONTROL_STAGES = {'native-controls-autopilot': 'Autopilot', 'native-controls-safe-stop': 'Safe Stop',
                'native-controls-brake': 'Brake maneuver', 'native-controls-tire': 'Tire maneuver',
                'native-controls-brake-return': 'Return to road', 'native-controls-tire-return': 'Return to road'}
@@ -22,11 +22,18 @@ CAMPAIGN_STAGES = {'vdp-v1-safe':'Safe Stop','vdp-v2-safe':'Safe Stop','vdp-v3-s
     'campaign-brake-moving-maneuver':'Brake maneuver','campaign-brake-moving-return':'Return to road',
     'campaign-tire-moving-maneuver':'Tire maneuver','campaign-tire-moving-return':'Return to road'}
 MOVING_STAGES = {key:CAMPAIGN_STAGES[key] for key in ('moving-sota-autopilot','moving-sota-safe-stop')}
-SCENARIO_STAGES = {'native-controls':CONTROL_STAGES,'continuous-campaign':CAMPAIGN_STAGES,'moving-sota':MOVING_STAGES}
-LIVE_STAGES = {**CONTROL_STAGES, **CAMPAIGN_STAGES}
+PROMO_STAGES = {**{'promo-'+s.lower()+'-drive':'Autopilot' for s in
+    ('S1','S2','S2b','S2c','S3a','S3b','S4','S5','S6','S7')},
+    **{'promo-'+s+'-safe':'Safe Stop' for s in ('s1','s2b','s3b')},
+    **{'promo-'+s+'-return':'Return to road' for s in ('s4','s5','s6','s7')},
+    'promo-s4-brake':'Brake maneuver','promo-s5-tire':'Tire maneuver','promo-s6-brake':'Brake maneuver',
+    'promo-s6-off':'External network','promo-s6-on':'External network'}
+SCENARIO_STAGES = {'native-controls':CONTROL_STAGES,'continuous-campaign':CAMPAIGN_STAGES,
+    'moving-sota':MOVING_STAGES,'promo-capture':PROMO_STAGES}
+LIVE_STAGES = {**CONTROL_STAGES, **CAMPAIGN_STAGES, **PROMO_STAGES}
 ACTION_IDS = {'Safe Stop': 'driving.safe-stop', 'Autopilot': 'driving.autopilot',
               'Brake maneuver': 'driving.brake-maneuver', 'Tire maneuver': 'driving.tire-maneuver',
-              'Return to road': 'driving.return-to-road'}
+              'Return to road': 'driving.return-to-road', 'External network':'driving.external-network'}
 
 
 def validate(gate, stage, action):
@@ -36,7 +43,8 @@ def validate(gate, stage, action):
               and gate['state'] == 'WAITING_FOR_UI_CLICK', 'NATIVE_GATE_MISMATCH')
     for field in ('test', 'sessionId'):
         h.require(str(UUID(gate[field])) == gate[field], 'NATIVE_GATE_ID_INVALID')
-    h.require(action != 'Autopilot' or stage in ('moving-sota-autopilot', 'native-controls-autopilot'), 'NATIVE_GATE_MISMATCH')
+    h.require(action != 'Autopilot' or LIVE_STAGES.get(stage) == 'Autopilot', 'NATIVE_GATE_MISMATCH')
+    h.require(action != 'External network' or stage in ('promo-s6-off','promo-s6-on'), 'NATIVE_GATE_MISMATCH')
     return dict(gate, state='CLICKED_THROUGH_CUA')
 
 

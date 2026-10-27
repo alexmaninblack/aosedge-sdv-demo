@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 maninblack
 # SPDX-License-Identifier: MIT
-"""R-001 validation and isolated capture test; session gates fail before mutation.
-
-The full recording session remains blocked by the pinned native network control's
-missing semantic UI interface. The isolated capture test has no product actions.
-"""
+"""Scenario-first R-001 promotion capture. Default/--dry-run is entirely offline."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -55,6 +52,8 @@ def segment_order(request, *, brake_v3_before_vdp_v3=False):
     if brake_v3_before_vdp_v3:
         h.require('S3a' in order and order.index('S3a') < order.index('S3b'),
                   'PROMO_BRAKE_BEFORE_VDP_ORDER_INVALID')
+    expected = ['S0','S1','S2','S2b','S2c'] + (['S3a'] if brake_v3_before_vdp_v3 else []) + ['S3b','S4','S5','S6','S7']
+    h.require(order == expected, 'PROMO_DEPENDENCY_ORDER_INVALID')
     return order
 
 
@@ -72,11 +71,38 @@ def capture_plan(request):
                       for hold in holds), 'PROMO_HOLD_MARK_INVALID')
         result.append(dict(id=identity, actions=row['actions'], marks=row['marks'], holds=holds,
                            stills=row.get('stills', []), readable=row.get('readable', [])))
+    answers = request['alex_answers_2026_10_27']
+    h.require('s6_network_control' in answers and 'OFF' in answers['s6_network_control']
+              and 'ON' in answers['s6_network_control'], 'R001_S6_COORDINATE_AUTHORIZATION_REQUIRED')
     return dict(testPolicy='FRESH_FACTORY', brakeV3BeforeVdpV3=option, segments=result,
                 publicationOrder=['VDP v1', 'Brake v1', 'VDP v2', 'Brake v2'] +
                 (['Brake v3', 'VDP v3'] if option else ['VDP v3', 'Brake v3']) + ['Tire v1'],
                 cleanup='STOP_DEMO_AND_KEEP_DATA', retirement='REQUIRES_EXACT_OWNED_TARGET_PREFLIGHT',
-                reusedPublicationFootage='S1-S5', s7DriveSeconds=50)
+                reusedPublicationFootage='S1-S5', s7DriveSeconds=50,
+                orderedStages=['read-only-preflight', 'retire-exact-owned-Test-if-present',
+                    'fresh-Factory42-controller-and-simulator', '15s-calibration', 'S0',
+                    'prepare-and-publish-VDP-v1-before-provisioning-unfilmed',
+                    'provision-Test-online-and-connect-Manual-unfilmed'] + [s for s in order if s!='S0'] +
+                    ['Stop-and-keep-data', 'verify-owned-processes-and-listeners-exited',
+                     'CFR-parts-stills-marks-and-digest-checked-delivery','final-export-helper-exit-check'],
+                expectedSessionMinutes=dict(minimum=60, maximum=90, excludes='helper installation, manual grants, export/transfer'),
+                partPolicy=dict(maxSeconds=90, bitrate=24000000, fps=30, maxBytesExclusive=400000000),
+                authorizationScope=dict(cloud='Production Aos Cloud; current OEM/SP only',
+                    vehicle='new Test only; preserve Production-role vehicle',
+                    retirement='normal lifecycle; exact current owned Test only',
+                    releases='serial publicationOrder only; normal selected signers',
+                    coordinateInput=['S6 External network OFF','S6 External network ON'],
+                    automaticResume=False),
+                visualReview=['calibration legibility at 100% and 2x crop','S7 brand billboards; no approved route'])
+
+
+def media_parts(duration, segment):
+    """Frame-aligned, fixed-quality parts; never squeeze motion into a low bitrate."""
+    h.require(finite(duration) and duration > 0 and duration <= 3600, 'PROMO_PART_DURATION_INVALID')
+    frames = math.ceil(duration*30-0.000001)
+    count = math.ceil(frames/2700)
+    return [dict(name=segment if count == 1 else segment+'-part%02d' % (i+1),
+                 start=i*90, end=min(frames, (i+1)*2700)/30) for i in range(count)]
 
 
 def finite(value):
@@ -133,6 +159,8 @@ class CaptureTest:
         facts = preflight(self.transport, self.config)
         self.screen = permission_probe(self.transport, helper_root(self.transport), self.session+'-capture-before')
         h.require(self.screen.get('screenRecordingPermitted') is True, 'SCREEN_RECORDING_PERMISSION_REQUIRED')
+        h.require(self.screen.get('dialogGuardReady') is True,
+                  self.screen.get('dialogGuardCode','DIALOG_GUARD_UNAVAILABLE'))
         h.require(self.screen.get('unsafeSurfaceVisible') is False, 'CAPTURE_TERMINAL_OR_SECRET_PROMPT_VISIBLE')
         h.require(self.screen['width'] > 1920 and self.screen['height'] > 1080, 'NATIVE_ABOVE_FULL_HD_REQUIRED')
         facts['captureDisplay'] = self.screen
@@ -225,6 +253,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--request', type=Path, required=True)
     p.add_argument('--capture-test', action='store_true')
+    p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--run-session', action='store_true')
+    p.add_argument('--plan', type=Path, help='Private fresh-Test session target selection')
     p.add_argument('--config', type=Path)
     p.add_argument('--journey', type=Path)
     p.add_argument('--records', type=Path)
@@ -233,11 +264,22 @@ def main(argv=None):
     try:
         request = request_input(args.request)
         plan = capture_plan(request)
-        if not args.capture_test:
-            print(json.dumps(dict(outcome='BLOCKED', code='R001_S6_NATIVE_NETWORK_SEMANTICS_MISSING',
-                                  liveActionsStarted=False, candidate=CANDIDATE, plan=plan,
-                                  captureTest='NOT_RUN', recordingSession='NOT_RUN')))
-            return 2
+        h.require(sum((args.capture_test,args.run_session,args.dry_run)) <= 1,'PROMO_MODE_CONFLICT')
+        if not args.capture_test and not args.run_session:
+            print(json.dumps(dict(outcome='PLAN_ONLY',liveActionsStarted=False,candidate=CANDIDATE,
+                                  requestVersion=request.get('version'),plan=plan,
+                                  captureTest='NOT_RUN',recordingSession='NOT_RUN'),indent=2))
+            return 0
+        if args.run_session:
+            h.require(args.plan is not None,'PROMO_PRIVATE_PLAN_REQUIRED')
+            import promo_session as session
+            import journey as j
+            target=session.configuration(args.plan)
+            transport,_=h.configuration(Path(target['config']))
+            config=j.configuration(Path(target['journey']),transport['user'])
+            pin=hashlib.sha256((h.digest(args.request)+h.digest(args.plan)+j.identity(config,transport)).encode()).hexdigest()
+            with h.Journal(Path(target['records']),pin) as journal:
+                return session.execute(session.Session(target,request,transport,config,journal))
         h.require(all((args.config, args.journey, args.records, args.session)), 'PROMO_CAPTURE_TEST_TARGET_REQUIRED')
         import journey as j
         transport, _ = h.configuration(args.config)
@@ -250,7 +292,7 @@ def main(argv=None):
             'R001_AUTHORIZED_V2_INPUT_MISSING', 'R001_V2_SEGMENTS_MISSING_OR_UNKNOWN',
             'PROMO_CAPTURE_TEST_TARGET_REQUIRED') else 'PROMO_INPUT_UNAVAILABLE'
         print(json.dumps(dict(outcome='BLOCKED', code=code, liveActionsStarted=False,
-                              candidate=CANDIDATE, campaign='NOT_IMPLEMENTED', captureTest='NOT_RUN')))
+                              candidate=CANDIDATE, captureTest='NOT_RUN')))
         return 2
 
 

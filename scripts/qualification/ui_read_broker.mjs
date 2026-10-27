@@ -18,7 +18,8 @@ export function readBroker(input=process.stdin,output=process.stdout,onTiming=()
     try {
       assert(pending && buffer.length===0,'UI_READ_BROKER_UNEXPECTED_REPLY');
       const reply=JSON.parse(line.toString('utf8'));
-      assert(reply.id===pending.id && reply.ok===true,'UI_READ_BROKER_UNAVAILABLE');
+      assert(reply.id===pending.id,'UI_READ_BROKER_UNAVAILABLE');
+      assert(reply.ok===true, /^[A-Z][A-Z0-9_]{1,100}$/.test(reply.code??'') ? reply.code : 'UI_READ_BROKER_UNAVAILABLE');
       const current=pending;
       onTiming({kind:current.kind,seconds:+((performance.now()-current.started)/1000).toFixed(3)});
       pending=null;clearTimeout(current.timer);
@@ -30,7 +31,7 @@ export function readBroker(input=process.stdin,output=process.stdout,onTiming=()
   return {
     request(kind,args,budget=70000) {
       assert(!closed && !pending,'UI_READ_BROKER_NOT_IDLE');
-      assert(['observe','query','native'].includes(kind) && args && typeof args==='object'
+      assert(['observe','query','native','capture'].includes(kind) && args && typeof args==='object'
         && Number.isInteger(budget) && budget>0 && budget<=150000,'UI_READ_BROKER_REQUEST_INVALID');
       const id=++sequence;
       return new Promise((resolve,reject)=>{

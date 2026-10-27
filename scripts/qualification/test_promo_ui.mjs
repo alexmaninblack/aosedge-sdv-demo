@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 maninblack
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {PassThrough} from 'node:stream';
+import {moving,stopped,offlineRecords,recordKey,initialWindowArgs} from './promo_ui.mjs';
+import {readBroker} from './ui_read_broker.mjs';
+
+test('movement and Safe Stop require fresh independent physical state',()=>{
+  const c={fresh:true,held:false,mode:'AUTOPILOT',speed:8,brake:0};assert(moving(c));
+  for(const change of [{fresh:false},{held:true},{mode:'MANUAL'},{speed:0},{speed:3}])assert(!moving({...c,...change}));
+  assert(stopped({...c,mode:'SAFE_STOP',speed:0,brake:1}));
+  assert(!stopped({...c,mode:'SAFE_STOP',speed:0,brake:.2}));
+});
+test('initial browser placement requires the complete normal-owner bounds',()=>{
+  assert.deepEqual(initialWindowArgs({left:900,top:100,width:880,height:1000}),['--window-position=900,100','--window-size=880,1000']);
+  assert.throws(()=>initialWindowArgs({left:900,top:100,width:880,height:1000,move:true}),/BOUNDS_REQUIRED/);
+  assert.throws(()=>initialWindowArgs({left:NaN,top:100,width:880,height:1000}),/BOUNDS_REQUIRED/);
+});
+test('offline record selection refuses stale versions, old records, wrong interval and pre-reconnect receipt',()=>{
+  const begin=Date.parse('2026-10-27T10:00:00Z'),end=begin+15000;
+  const good={backendReceivedAt:new Date(end+5000).toISOString(),deliveryState:'DURABLY_RECEIVED',
+    message:{messageType:'BRAKE_HEALTH_ASSESSMENT',serviceVersion:'1.2.3',assessmentId:'new',eventId:'opaque-event',
+      sourceEventTime:new Date(begin+5000).toISOString()}};
+  const select=(row,prior=[])=>offlineRecords({observations:{assessments:{data:{items:[row]}}}},'1.2.3',begin,end,prior);
+  assert.equal(select(good).length,1);assert.equal(select(good,['new']).length,0);
+  for(const row of [{...good,deliveryState:'CONFLICT'},
+    {...good,backendReceivedAt:new Date(begin).toISOString()},
+    {...good,message:{...good.message,serviceVersion:'1.2.2'}},
+    {...good,message:{...good.message,sourceEventTime:new Date(begin-1000).toISOString()}},
+    {...good,message:{...good.message,sourceEventTime:'invalid'}}])assert.equal(select(row).length,0);
+  assert.deepEqual(JSON.parse(recordKey(good)),['BRAKE_HEALTH_ASSESSMENT','1.2.3','opaque-event',good.backendReceivedAt]);
+});
+test('dialog pause is propagated without replay or another armed request',async()=>{
+  const input=new PassThrough(),output=new PassThrough();const broker=readBroker(input,output);const sent=[];
+  output.on('data',value=>sent.push(JSON.parse(value)));
+  const p=broker.request('capture',{action:'guard'});
+  input.write('{"id":1,"ok":false,"code":"SYSTEM_DIALOG_VISIBLE"}\n');
+  await assert.rejects(p,/SYSTEM_DIALOG_VISIBLE/);assert.equal(sent.length,1);
+  assert.throws(()=>broker.request('native',{action:'Autopilot'}),/NOT_IDLE/);broker.close();
+});

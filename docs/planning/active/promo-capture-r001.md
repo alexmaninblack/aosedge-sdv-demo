@@ -1,142 +1,148 @@
 <!-- SPDX-FileCopyrightText: 2026 maninblack -->
 <!-- SPDX-License-Identifier: MIT -->
 
-# R-001 promotion capture implementation and bounded handoff
+# R-001 promotion capture implementation and handoff
 
-Status: partial implementation, blocked at helper signing and full-session UI
-coverage, 27 October 2026. Review branch: `codex/promo-capture-r001`; no main or
-public promotion. The operator authorized tooling installation and an isolated
-15-second capture test in this job. The recording session, fresh Test, retirement,
-release signing/publication/assignment and other lab actions are **NOT RUN**.
+Status: source implemented and development-Mac unit tested, 27 October 2026.
+Review branch: `codex/promo-capture-r001`. The 12:08 implementation job runs no
+M1/live qualification, installation, recording session, Test retirement/creation,
+release signing, publication or assignment. The product candidate is unchanged.
+New helper/runner installation and M1 qualification remain prerequisites.
 
-## Accepted inputs and ownership
+## Accepted scope and exact product
 
-The private promotion project's R-001 JSON, human shot list and morning
-feasibility report were read before implementation. Initially both request
-files were v1. The updated JSON is v2.1, recording Alex's 10:44 decision to
-publish Brake v3 on VDP v2, then VDP v3. That later explicit decision supersedes
-the earlier sequence and stale human table. S2b/S2c retain the intermediate
-profiles; there is no Brake v1-to-v3 migration. The option defaults false when
-absent. No product UI or service contract is changed.
+The private promotion request, human shot list and morning feasibility report
+were read first. R-001 v2.2 authorizes exactly two coordinate presses: Driving
+Control External network OFF then ON in S6, each independently verified. All
+other inputs use semantic controls. `brake_v3_before_vdp_v3` controls the two
+accepted serial orders and defaults false; the current request sets true.
+S2b/S2c retain both intermediate profiles. Unsupported dependency orders fail.
 
-The [repository execution policy](../../governance/rapid-development-and-debugging.md)
-and [Layered handoff](presenter-layered-streamlining.md)
-remain authoritative. Only this repository's qualification tooling and this
-record are changed. No other repository receives a writer.
+The request file acquired v2.3 metadata while this implementation was underway:
+desktop widgets off, a later session go-ahead, and S7 recorded for Claude's brand
+review without an approved route. These do not override this job's explicit
+implementation-and-stop boundary. No desktop preference was changed here.
 
-## Pinned product and observed preflight
+The [execution policy](../../governance/rapid-development-and-debugging.md) and
+[Layered handoff](presenter-layered-streamlining.md) remain authoritative.
+Only this repository has a writer; no product interface, package or producer pin
+is changed. No binary is downloaded by the promotion scenario.
 
 | Identity | Exact value |
 | --- | --- |
 | Version | `1.2.0-rc.4-presenter.3` |
 | Product source | `ba43e23f4e2bc27ce8f388050fb530272f5f5cca` |
 | Application manifest SHA-256 | `b52101995a45044d74e246c42ddd3cac18f13ba3a52e1e0ed6a29f1e449c9b8e` |
-| M1-team DMG SHA-256 | `79bee97b2eaced6a6403087b68452279b6b82caee3495a854952048c60fb6f9d` |
-| DMG size | 14,161,585,913 bytes |
+| M1 DMG SHA-256 | `79bee97b2eaced6a6403087b68452279b6b82caee3495a854952048c60fb6f9d` |
+| DMG bytes | 14,161,585,913 |
 | Presenter handoff | `7de17e82e521f011597ad1c6aeb4f69131d5fbe7` |
 
-The final Presenter recovery report and preservation receipt confirm completed
-handoff. Fresh read-only checks independently verified the selected manifest,
-M1 reachability, console ownership and unlocked desktop. Demo processes and
-listeners are zero; Docker Engine is retained with zero running containers.
-Home is on the internal Data volume, with about 110 GiB free. Display metadata
-reports 1800×1169 points and 3600×2338 backing pixels; the recorder's actual
-native output is still unqualified. No display settings or windows were changed.
-No large DMG was rehashed or transferred for this status check.
+## Implemented behavior
 
-## Implemented boundary and results
+- `promo_capture_campaign.py`: offline plan/default and explicit `--run-session`
+  entry. `promo_session.py` owns preflight, exact current Test retirement through
+  the normal lifecycle, fresh Factory 42 preparation, calibration, UI campaign,
+  normal shutdown and independent exit checks, exports and delivery. Production
+  Cloud/current OEM-SP pins and a Test-only journal are mandatory. Retirement,
+  Create and publication are never retried after an uncertain response.
+- `promo_ui.mjs`: armed, exact semantic Presenter operations; serial publications
+  with independent checks; S0 through S7; holds and PNGs; installed compatibility
+  before/after VDP3; actual controller exercise RUNNING/completion checks; moving
+  first service delivery; exact offline queue-ID/backend join and record/time
+  selection through bounded semantic pagination. No extra S7 publication.
+- `NativeUIRunner.swift`, `ui_native_gate.py`: a closed promo stage allowlist.
+  The sole canvas exception derives the network button from the pinned 520×600
+  control geometry, checks semantic neighbor frames, exact PID/binary/candidate,
+  current hit target and unchanged geometry, and dispatches each stage once.
+  Callers cannot provide coordinates. ON/OFF effects are read independently.
+- `PromoCapture.swift`: empty marker buffers do not count as video samples;
+  actual samples require valid PTS at 1/30-second intervals. A real retimed final
+  sample extends the master's track/media duration, including an idle desktop.
+  H.264 stays at 24 Mbps; parts are at most 90 seconds on frame boundaries
+  (270 MB nominal payload). Every encoded file must actually be under
+  400,000,000 bytes; oversize fails rather than silently lowering motion quality.
+- Read-only Accessibility checks inspect windows/sheets/modal roles at preflight
+  and every 250 ms. OCR checks the first frame before writing and subsequently
+  runs at most every 500 ms off the encoder queue. The recurring private-window-
+  picker wording is included. Guard loss, alert or consent pauses the campaign,
+  marks that entire clip unusable, preserves evidence and invokes normal
+  Stop-and-keep-data. It never dismisses a dialog or resumes automatically.
+- The capture helper remains windowless: no activation, layout, keyboard/mouse,
+  audio or Cloud API. The independent UI runner performs authorized demo input.
+  Recommendation OCR is limited to the visible telemetry half of Driving
+  Control, so backend wording cannot count as local advice. Absence in S6 is
+  recorded with the authorized weaker edit wording.
+- `promo_recorder.py`: unique per-part render requests, process-exit verification,
+  guard heartbeat, immutable source/destination digest checks. `marks.json` uses
+  M1 observed-effect receipt times from the verified Python mach clock minus
+  recorder first-frame PTS and part trim offsets. Node hrtime is diagnostic only;
+  neither SSH launch times nor click intents qualify. All marks get stills. Cleanup also
+  runs after a failed export and preserves Docker Engine, Test and data.
 
-- `scripts/qualification/native/PromoCapture.swift`: background-only
-  ScreenCaptureKit display recorder, HEVC master, 30-fps maximum capture cadence,
-  first-frame PTS/host-clock receipt, bounded stop and completion evidence.
-  No app window, activation request, input injection, audio or Cloud connection.
-  Native AVFoundation export preserves resolution and real elapsed time,
-  duplicates idle frames to 30-fps CFR, independently verifies encoded sample
-  cadence/H.264/dimensions/size below 400,000,000 bytes, and extracts PNG stills.
-- `promo_capture_build.py`: affected-target ARM64 compile with network disabled,
-  owned workspace `.tmp`, bundle construction and immutable source/binary receipt.
-- `promo_capture_install.py`: one M1 preflight/build/install/permission scenario;
-  explicit read-only signature reconciliation never repeats signing. A failed
-  signature cannot launch the ad-hoc candidate. Bounded stage and closure receipts
-  distinguish success, blocked work and unconfirmed cleanup.
-- `promo_recorder.py`: exact owned recording job, SSH launch through Launch
-  Services in the logged-in GUI session with background/hidden flags, no replay,
-  verified exit, creation/transfer digest checks and named-file delivery.
-- `promo_capture_campaign.py`: v2 input gate, configurable segment/publication
-  plan, hold-name reconciliation, observed-effect-to-video clock mapping, and
-  isolated capture-test scenario with preflight/capture/export/delivery/cleanup.
-  The **full fresh-Test/UI segment executor is not implemented**: its preflight
-  reports the S6 blocker before any mutation. A declarative plan is not a live
-  campaign or acceptance result.
-- `test_promo_capture_campaign.py`: 18 development-Mac unit tests pass, including
-  refusal before capture, no replay, cleanup failures, signature reconciliation,
-  optional order, effect-versus-click and clock/trim rejection.
+Masters retain one directory per segment under the requested session master
+folder. Flat edit copies, numbered parts, PNGs, `marks.json`, media receipts and
+`report.md` go to the promotion session folder. Paused clips stay on the M1 and
+are withheld from edit delivery. No successful frame/hold is fabricated if a
+short transition, motion or queued record cannot be observed.
 
-ARM64 compilation passed on the development Mac, then the final helper compiled
-on M1. Source SHA-256 is
-`33d07ec5a8dcd26b12e436f0747dca429bd3b6c2416d19cfeef8a1cc8bc9d620`.
-No live/UI/simulator test ran on the development Mac. First capture, repeat,
-functional media export, restart, actual cadence/legibility and concurrent
-automation-impact qualification are **NOT RUN**.
+## Plan and execution inputs
 
-## Signing handoff and capture-test disposition
+Planning reads only the request and writes no record directory or remote state:
 
-M1 Apple Development signing returned `errSecInternalComponent`. Independent
-signature inspection confirms `Signature=adhoc`, `TeamIdentifier=not set`:
-the selected Apple Development signature did not apply. No keychain setting,
-private-key export, password capture or further signing attempt was made.
-
-The exact compiled helper is preserved on M1 under:
-
-```text
-~/SDV-Qualification/promo-capture/helper-33d07ec5a8dcd26b/output/
+```sh
+python3 -B scripts/qualification/promo_capture_campaign.py \
+  --request /absolute/private/path/R-001-5by2.json --dry-run
 ```
 
-Alex must run `Sign AosEdge Promo Capture.command` there in the M1's logged-in
-Terminal session and complete any macOS keychain authorization it requests.
-It verifies the retained binary before signing with the already selected
-identity and verifies that exact app's signature afterward. Do not rebuild or
-run another signing command after an unknown result; reconcile the signature.
+The printed plan is preflight → exact owned Test retirement if present → fresh
+Factory controller/simulator → 15-second calibration → S0 → VDP1 publication,
+provisioning and Manual connection → S1 → S2 → S2b → S2c → S3a (option true) →
+S3b → S4 → S5 → S6 → S7 → normal Stop-and-keep-data → owner/listener exit checks
+→ CFR exports/digest-checked delivery → final helper exit check. Expected session
+time is 60–90 minutes, excluding installation/manual permissions/export/transfer.
+Traffic, Cloud and update transitions have bounded effect deadlines, not assumed
+fixed completion times. S7 has 50 seconds of uninterrupted drive plus its marks.
 
-The same install entry's `--reconcile-signature` mode checks the exact signer
-and unchanged source, then checks Screen Recording without starting a capture.
-If a grant is needed, add **AosEdge Promo Capture** in **System Settings →
-Privacy & Security → Screen & System Audio Recording**, selecting the app in
-the directory above, and enable it. That permission requirement has **not yet
-been observed** because the signed launch gate is closed.
+Live execution additionally needs an exact private mode-0600 `--plan` with keys
+`schemaVersion` (1), `scenario` (`promo-capture`), `mode` (`fresh`), `config`,
+`journey`, `workspace`, `nativeBuild`, `nativeRunId`, `records`, `session`, and
+`retireTest` (exact current owned Test UUID or null). Paths are absolute. Session
+is `promo-YYYYMMDD-HHMM`; native run is `native-ui-live-YYYYMMDD-SUFFIX`.
+The journey must select this manifest, Factory42, `aoscloud.io`, exact current
+Cloud owners and no retainedTest. A new private evidence directory is required.
+Use the signed native build receipt for the *current* runner source.
+Existing compatible Node/Chrome tools are reused; missing Node blocks with no
+download. The runner never rebuilds/signs/installs either helper implicitly.
 
-The 15-second capture test is **NOT RUN**, so no master/edit/still or requested
-capture-test delivery folder exists. Its implemented entry uses M1 internal
-storage first, then delivers the master to the requested SDV-Dev destination
-and H.264/PNG/report to the promotion session folder. It cannot create a Test,
-call Cloud, publish or start the demo. The demo was stopped at handoff and is
-preserved in that state.
+## Results, prerequisites and review limits
 
-Latest private evidence is under the development workspace's
-`.local/remote-qualification/promo-capture-20261027-1011-final-handoff/`.
-Earlier failures remain separate evidence. The first preflight failed because
-`diskutil info` requires the mountpoint; the corrected check explicitly binds
-Home to the internal Data volume. An initial build wrapper lost the underlying
-signing diagnostic; the successor separated compilation from signing, retained
-the compiled app and classified the signature failure without replaying it.
-Final independent checks confirm zero helper/build processes. Build scratch
-payloads were removed; final compiled bytes, source receipts, private evidence,
-Test/data, package inputs and caches remain preserved.
+The earlier capture test `promo-20261027-1155-capture-test` is accepted by Claude:
+3600×2338, 450 frames/15 seconds, H.264 30-fps CFR. Its sparse HEVC master had
+57 source frames and a short media track; the old verifier counted zero-sample
+AVFoundation marker buffers. Alex signed the old helper and granted Screen &
+System Audio Recording. Its first seven seconds contained the missed consent
+dialog; do not reuse that section as clean footage. Existing delivered files
+and analysis remain unchanged in both requested capture-test folders.
 
-## Bounded full-session change request
+Development-Mac checks pass: 126 Python tests, 50 JavaScript tests, the
+documentation gate, and native unit suites. They cover offline
+ARM64 helper/runner compilation, pure native request guards, and synthetic media
+fixtures. The latter skip interleaved zero-sample markers, reject bad real PTS,
+write a sparse two-frame HEVC master with the terminal hold, and export 450 CFR
+frames/PNG. Installed Homebrew ffprobe independently confirms both fixture files
+are exactly 15 seconds and the edit is H.264, 30/1 declared/average fps. Fixture
+pixels are 64×64; this is a media unit test, not native-resolution/M1 acceptance.
+Owned scratch is removed. Compact results and the full printed plan are under
+`.local/remote-qualification/promo-r001-implementation-20261027/`.
 
-The pinned `carla-ego-runtime/tools/KeyboardControl.swift` exposes semantic
-Accessibility elements only for Safe Stop, Autopilot, Brake maneuver, Tire
-maneuver and Return to road. Its External network rectangle has a mouse handler
-but no semantic element. The signed native runner likewise has no network action.
-S6 therefore cannot satisfy the mandatory unattended semantic-UI policy using
-the unchanged qualified candidate. Coordinate clicks or a vehicle RPC would
-be an unapproved substitution.
-
-Before implementing/running the full segment executor, the owner must select
-a separate packet for that owning native-control repository and its successor
-qualification, or explicitly authorize another observation/input boundary.
-This job does neither. The remaining fresh-Test choreography, serial segment
-execution, holds/effect checks/stills, per-segment exports and verified normal
-Stop-and-keep-data campaign remain incomplete; the implemented capture and
-timing primitives do not claim those gates.
+The updated helper and runner have not been installed or live-qualified here.
+On a later authorized execution, install/sign their exact new source selections
+through the existing entries, reconcile signatures, then grant **AosEdge Promo
+Capture** in **System Settings → Privacy & Security → Accessibility** as well as
+**Screen & System Audio Recording** if requested. Keep M1 unlocked, powered, and
+its usual layout; close Settings/Terminal before the scenario. Do not move windows
+or provide input during filming. If macOS prompts, the guard pauses: Alex can
+resolve the named permission, and a subsequent explicit instruction can choose
+the next attempt. Review calibration text at 100%/2× and S7 for brand billboards.
+Moving CARLA cadence/quality, guard performance/coverage, small text and full
+fresh-session effects remain M1 qualification gates, not inherited unit passes.

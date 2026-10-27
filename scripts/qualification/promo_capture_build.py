@@ -47,7 +47,8 @@ def build(workspace, output, identity=None):
                    '-parse-as-library', '-O', '-target', 'arm64-apple-macos26.0',
                    '-module-cache-path', str(scratch / 'swift-cache'), str(source),
                    '-o', str(binary), '-framework', 'AppKit', '-framework', 'ScreenCaptureKit',
-                   '-framework', 'AVFoundation', '-framework', 'CoreMedia']
+                   '-framework', 'AVFoundation', '-framework', 'CoreMedia',
+                   '-framework', 'ApplicationServices', '-framework', 'Vision', '-framework', 'CoreImage']
         result = subprocess.run(command, capture_output=True, text=True, timeout=180)
         if result.returncode:
             # Compiler diagnostics contain source only, never runtime/credential inputs.
