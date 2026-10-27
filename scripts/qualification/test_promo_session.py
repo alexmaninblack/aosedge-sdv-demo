@@ -43,6 +43,34 @@ class PartitionTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_phase_status_is_single_line_and_plain_hyphens(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.plan={'session':'promo-20261027-1500'}
+            s.master=root/'master';s.master_owned=False
+            s.phase('create','background: creating Test\u2014nothing on screen')
+            lines=(s.master/'session-status.json').read_text().splitlines()
+            self.assertEqual(len(lines),1);self.assertEqual(json.loads(lines[0])['phase'],'create')
+            self.assertNotIn('\u2014',json.loads(lines[0])['visible'])
+
+    def test_completed_operation_postcheck_reconciles_same_intent_without_execute_replay(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.phase=Mock();s.context={};s.reconciliations=[]
+            previous=dict(outcome='UNCERTAIN',code='POSTCHECK_FAILED',prepared={'sessionId':'same'},requestId='same')
+            success=dict(outcome='PASS',observations={'facts':{'runId':'fresh'}})
+            s.runner=Mock();s.runner.run_step.side_effect=[previous,success]
+            with patch.object(promo_session.j,'context_from',return_value={}):s.step('create','presenter',{'action':'create'})
+            self.assertEqual(s.runner.run_step.call_count,2)
+            self.assertIs(s.runner.run_step.call_args.kwargs['previous'],previous)
+            self.assertFalse(s.reconciliations[0]['actionReplayed'])
+
+    def test_shutdown_after_completed_retirement_does_not_restore_retired_identity(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.recorder=None;s.native=None
+            s.touched=True;s.retirement_completed=True;s.plan={'retireTest':'retired'};s.step=Mock()
+            with patch.object(promo_session.h,'read_attempts',return_value=[]):self.assertTrue(s.cleanup()['dataPreserved'])
+            self.assertNotIn('runId',s.context)
+            s.step.assert_called_once_with('promo-shutdown','shutdown',timeout=150)
+
     def test_preflight_capture_permission_succeeds_without_accessibility_or_dialog_clear(self):
         with directory(WORKSPACE) as root:
             s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.transport={}
@@ -76,7 +104,11 @@ class ScenarioTests(unittest.TestCase):
     def test_retirement_works_with_presenter_stopped_and_dispatches_only_once(self):
         with directory(WORKSPACE) as root:
             test='01234567-89ab-cdef-0123-456789abcdef'
-            owner=Mock();owner.binding.side_effect=[{'vehicles':{'test':{'localVmId':test}}},None]
+            owner=Mock();owner.request={'expectedRun':test}
+            def binding(allow_empty=False):
+                self.assertEqual(owner.request['expectedRun'],None if allow_empty else test)
+                return None if allow_empty else {'vehicles':{'test':{'localVmId':test}}}
+            owner.binding.side_effect=binding
             owner.imports.return_value=contextlib.nullcontext()
             owner.idle.side_effect=AssertionError('Presenter must stay stopped')
             owner.app.execute.return_value.to_dict.return_value={'state':'COMPLETED'}
@@ -97,7 +129,7 @@ class ScenarioTests(unittest.TestCase):
     def test_observed_effect_uses_native_M1_clock_instead_of_node_origin(self):
         with directory(WORKSPACE) as root:
             s=promo_session.Session.__new__(promo_session.Session)
-            s.recorder=Mock();s.recorder.remote.return_value=dict(monotonicSeconds=1012.125,wall='2026-10-27T10:00:00Z')
+            s.recorder=Mock();s.phase=Mock();s.recorder.remote.return_value=dict(monotonicSeconds=1012.125,wall='2026-10-27T10:00:00Z')
             s.active=dict(segment='S1',events=[],private=root,recording=dict(firstFramePTS=dict(value=1000,timescale=1),
                 firstFrameHostSeconds=1000,firstCallbackHostSeconds=1000.01,clock='CMClockGetHostTimeClock/mach_absolute_time'))
             s.request=dict(segments=[dict(id='S1',marks=['SAFE_STOP'])])
@@ -117,7 +149,7 @@ class ScenarioTests(unittest.TestCase):
     def test_calibration_media_is_verified_before_next_segment_and_never_replayed(self):
         with directory(WORKSPACE) as root:
             s=promo_session.Session.__new__(promo_session.Session);s.root=root;s.plan={'session':'promo-20261027-1200'}
-            s.active=None;s.recorder=None;s.clips=[];s.transport={}
+            s.active=None;s.recorder=None;s.clips=[];s.transport={};s.phase=Mock()
             s.request=dict(alex_answers_2026_10_27={'s6_network_control':'S6 OFF then ON only'},
                 segments=[dict(id=name,actions=[],marks=[],holds=[]) for name in promo.REQUIRED_SEGMENTS])
             s.disk_guard=Mock();s.probe=Mock(return_value=dict(width=3600,height=2338,displayId=1));s.early_still=Mock()

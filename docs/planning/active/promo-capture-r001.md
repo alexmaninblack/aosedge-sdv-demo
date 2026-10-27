@@ -96,6 +96,17 @@ clips; the incomplete clip stays preserved on M1 and no lab action is replayed.
 The delivery owner, early export reuse and partial delivery have unit coverage
 in the 133-test qualification suite. This changes no signed helper bytes.
 
+The subsequent Python correction clears the retired Test identity before its
+empty-journal post-read and before normal shutdown when no replacement exists.
+An existing operation can use the worker's read-only reconciliation mode after
+a verification failure, preserving its request ID without replaying input.
+The bounded pre-capture static review checked fresh creation identity adoption,
+release receipt/version use, VM/simulator startup and capture first-frame binding.
+No further stale identity check was found. Phase changes write one-line UTC
+status with visible-state context under the master session folder. Promotion
+text delivery uses plain hyphens. These changes pass 136 Python and four promo
+JavaScript unit tests; they change no native helper or product bytes.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:
