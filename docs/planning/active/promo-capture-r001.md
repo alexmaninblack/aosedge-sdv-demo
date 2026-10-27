@@ -116,6 +116,16 @@ cleanup detaches only a mount owned by this run. It performs no installation,
 download, rebuild or signing. The 137 Python unit tests include mount ownership
 and detach behavior.
 
+The first fresh-Factory capture exposed two harness assumptions: the pinned
+unprovisioned UI correctly says `Service not observed`, and ScreenCaptureKit's
+first PTS can be about 5 ms after the callback clock sample. S0 now accepts the
+actual empty-slot wording while rejecting installed capability/release text.
+The Python clock binding uses the unchanged native helper's absolute two-second
+tolerance. These corrections pass 138 Python and five promo JavaScript unit
+tests and require no native rebuild or signing. The calibration retained a real
+macOS picker-bypass consent dialog for human review; the warn-only guard did not
+stop recording.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:

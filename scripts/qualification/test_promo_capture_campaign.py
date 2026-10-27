@@ -107,6 +107,10 @@ class PromoMediaClock(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'PROMO_CLOCK_BINDING_INVALID'):
             self.mark()
 
+    def test_sck_pts_can_be_a_few_milliseconds_after_callback_time(self):
+        self.recording['firstCallbackHostSeconds']=self.recording['firstFrameHostSeconds']-0.0051
+        self.assertEqual(self.mark()['t'],2.125)
+
     def test_nonfinite_effect_time_is_refused(self):
         for value in [float('nan'), float('inf'), True]:
             self.event['monotonicSeconds'] = value
