@@ -328,11 +328,15 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         import ui_m1,ui_pilot
         from native_ui_live import Live
         test=self.context['runId']
+        ui_records=getattr(self,'ui_records',self.root)
+        if ui_records!=self.root:ui_records.mkdir(mode=0o700)
         initial=ui_pilot.observe(self.transport,self.config,test,'running')
         self.native=Live(self.transport,self.config,test,Path(self.plan['nativeBuild']),self.root,self.plan['nativeRunId'],scenario='promo-capture')
+        filming_plan=capture_plan(self.request)
+        if getattr(self,'retain_demo_on_failure',False) is True:filming_plan['retainDemoOnFailure']=True
         code=ui_m1.execute(self.transport,self.tools,dict(test=test,browserTest=initial['browserRunId'],
             nativeRunner=True,windowBounds=dict(zip(('left','top','width','height'),self.layout['browserBounds'])),
-            plan=capture_plan(self.request)),self.root,
+            plan=filming_plan),ui_records,
             lambda label:ui_pilot.observe(self.transport,self.config,test,label),self.query,self.python,
             native=lambda gate:(self.capture(dict(action='guard')),self.native(gate))[1],capture=self.capture,script='promo_ui.mjs')
         h.require(code==0,'PROMO_UI_PAUSED_REVIEW_REQUIRED')
@@ -358,6 +362,10 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
 
     def deliver(self):
         self.edit_folder()
+        import shutil
+        for name in ('promo-events.jsonl','promo-ui-report.json'):
+            source=getattr(self,'ui_records',self.root)/name
+            if source.is_file():shutil.copyfile(source,self.edits/name)
         outputs=[]
         for clip in self.clips:
             recorder=clip['recorder'];self.recorder=recorder;segment=clip['segment'];duration=clip['completion']['durationSeconds']
@@ -375,7 +383,9 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
             'S0-S7 marks use M1 host-clock observed effects and recorder first-frame PTS. '
             'S7 billboard review and calibration text legibility at 100% / 2× remain human review gates. '
             'Offline-advice absence, if observed, is recorded in promo-events.jsonl; do not claim offline advice in that case. '
-            'Normal Stop-and-keep-data and independent owner/listener exit checks completed before export.\n')
+            + ('Normal Stop-and-keep-data and owner/listener exit checks follow successful export for this continuation.\n'
+             if getattr(self,'retain_demo_on_failure',False) is True else
+             'Normal Stop-and-keep-data and independent owner/listener exit checks completed before export.\n'))
         from promo_recorder import append_guard_report
         for clip in self.clips:
             append_guard_report(self.edits/'report.md',self.edits/(clip['segment']+'-guard-observations.jsonl'),
@@ -398,15 +408,34 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
             h.require(not self.media.attached(),'PROMO_MEDIA_DETACH_UNCONFIRMED')
         return dict(exportHelperExited=True,ownedMediaDetached=True)
 
+    def preserve_for_recovery(self):
+        """Filming continuation: stop capture only; retain every demo owner."""
+        try:capture_exited=self.recorder is None or self.recorder.close()
+        except (OSError,ValueError):capture_exited=False
+        h.atomic(self.root/'retained-filming-state.json',dict(
+            test=self.context.get('runId'),utc=h.utc(),captureHelperExited=capture_exited,
+            demoOwnersPreserved=True,nativeRunnerPreserved=True,mediaMountPreserved=True,
+            activeSegment=self.active['segment'] if self.active else None,
+            completedSegments=[c['segment'] for c in self.clips],
+            captureRoot=self.recorder.root if self.recorder else None,
+            captureOwner=self.recorder.owner if self.recorder else None))
+        return dict(captureHelperExited=capture_exited,demoOwnersPreserved=True)
+
 
 def execute(session):
     outcome='PASS';code=None;rows=[]
-    # Cleanup precedes potentially long media work and always executes on pause.
-    for name in ('preflight','retire','prepare','film','cleanup','deliver','final_cleanup'):
+    # The filming continuation retains live owners through export and on any
+    # harness failure. Ordinary qualification keeps its original cleanup order.
+    phases=('preflight','retire','prepare','film','cleanup','deliver','final_cleanup')
+    if getattr(session,'retain_demo_on_failure',False) is True:
+        phases=('preflight','retire','prepare','film','deliver','cleanup','final_cleanup')
+    for name in phases:
+        retain=(outcome!='PASS' and getattr(session,'retain_demo_on_failure',False) is True)
+        if retain and name in ('cleanup','final_cleanup'):continue
         completed_delivery=(name=='deliver' and bool(getattr(session,'clips',[]))
             and any(r['stage']=='cleanup' and r['outcome']=='PASS' for r in rows))
         if outcome!='PASS' and name not in ('cleanup','final_cleanup') and not completed_delivery:continue
-        if isinstance(session,Session):session.phase(name,dict(preflight='background: checking the stopped M1 and Cloud scope',retire='background: reconcile old Test retirement if present',prepare='background: preparing fresh Factory Test',film='Presenter and simulator ready; preparing capture',cleanup='background: stopping owned demo and keeping data',deliver='background: demo stopped; exporting and delivering footage',final_cleanup='background: verifying export helper exit')[name])
+        if isinstance(session,Session):session.phase(name,dict(preflight='background: checking the stopped M1 and Cloud scope',retire='background: reconcile old Test retirement if present',prepare='background: preparing fresh Factory Test',film='Presenter and simulator ready; preparing capture',cleanup='background: stopping owned demo and keeping data',deliver=('exporting footage; demo kept running' if getattr(session,'retain_demo_on_failure',False) is True else 'background: demo stopped; exporting and delivering footage'),final_cleanup='background: verifying export helper exit')[name])
         began=time.monotonic();h.atomic(session.root/(name+'.intent.json'),dict(stage=name,startedAt=h.utc()))
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
         try:
@@ -418,7 +447,10 @@ def execute(session):
             outcome='PAUSED';row=dict(stage=name,outcome='BLOCKED',code=failure,automaticResume=False)
         row['seconds']=round(time.monotonic()-began,3);rows.append(row);h.atomic(session.root/(name+'.result.json'),row)
         print(json.dumps({k:row[k] for k in ('stage','outcome','seconds')}),flush=True)
+    retained=(outcome!='PASS' and getattr(session,'retain_demo_on_failure',False) is True)
+    preservation=session.preserve_for_recovery() if retained else None
     report=dict(outcome=outcome,code=code,stages=rows,candidate=CANDIDATE,recordingSession='RUN',
+                demoRetainedForRecovery=retained,preservation=preservation,
                 cleanupConfirmed=all(any(r['stage']==n and r['outcome']=='PASS' for r in rows)
                                      for n in ('cleanup','final_cleanup')),automaticResume=False)
     h.atomic(session.root/'promo-report.json',report)
@@ -434,7 +466,7 @@ def execute(session):
         with (session.edits/'report.md').open('a') as stream:stream.write('\nFinal session result: '+json.dumps(report)+'\n')
     if session.edits.exists():h.atomic(session.edits/'promo-report.json',report)
     if isinstance(session,Session):
-        session.phase(outcome.lower(),('demo stopped' if report['cleanupConfirmed'] else 'cleanup unconfirmed')+'; '+outcome.lower()+'; '+(code or 'all requested segments delivered'))
+        session.phase(outcome.lower(),('existing demo state preserved for recovery' if retained else 'demo stopped' if report['cleanupConfirmed'] else 'cleanup unconfirmed')+'; '+outcome.lower()+'; '+(code or 'all requested segments delivered'))
         if session.edits.exists():
             from promo_recorder import normalize_promotion_text
             normalize_promotion_text(session.edits)

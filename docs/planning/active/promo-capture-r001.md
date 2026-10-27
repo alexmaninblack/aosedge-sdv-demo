@@ -137,6 +137,18 @@ prefix prevents reuse of old recorder intents. The helper bytes are unchanged.
 The development Mac promotion unit suite passes 43 tests, including the
 preserved-Test layout read and isolated retake recorder roots.
 
+The filming continuation uses a separate browser evidence path as well: the
+browser owner's deterministic path must never collide with an earlier attempt.
+Its report and observed-effect journal are included in delivery. Under Claude's
+subsequent filming-only instruction, harness, evidence, verification and export
+failures preserve the existing Presenter, controller, simulator, Test, native
+runner and mounted input. Only capture is stopped for recovery. Exports precede
+normal final cleanup, and the browser script leaves Stop-and-keep-data to the
+scenario owner after successful delivery. Uncertain product state is retained
+for operator classification rather than triggering an automatic teardown.
+The promotion unit suite covers this retention policy and normal successful
+cleanup order. Native helper bytes and signing are unchanged.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:

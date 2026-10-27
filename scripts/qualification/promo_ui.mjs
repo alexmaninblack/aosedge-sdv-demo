@@ -238,8 +238,10 @@ export async function run(input) {
         await hold(input.plan.s7DriveSeconds);await mark('SESSION_END','CARLA','Drive complete; normal Stop-and-keep-data follows');}
     };
     for(const row of input.plan.segments.filter(r=>r.id!=='S0'))await segment(row.id,handlers[row.id]);
-    await button('Demo controls').click();await dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click();
-    await operate({action:'stop-demo'},()=>dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click());
+    if(!input.plan.retainDemoOnFailure){
+      await button('Demo controls').click();await dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click();
+      await operate({action:'stop-demo'},()=>dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click());
+    }
     assert(!failed && armed===null,'PROMO_UNCERTAIN_TERMINAL_STATE');
   } catch(error){failed=failed??browserFailure(error);record({stage:active,outcome:'PAUSED',code:failed,automaticResume:false});}
   finally {if(browser)await browser.close();broker.close();

@@ -44,6 +44,24 @@ class PartitionTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_continuation_browser_uses_separate_evidence_without_reusing_old_profile(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session)
+            s.root=root;s.ui_records=root/'continued-ui';s.transport={};s.config={}
+            s.context={'runId':'same-test'};s.plan={'nativeBuild':str(root),'nativeRunId':'unused'}
+            s.tools='/tools';s.python='/python';s.layout={'browserBounds':[0,39,900,1040]}
+            s.request={};s.query=Mock();s.capture=Mock();s.clips=[]
+            s.retain_demo_on_failure=True
+            with patch('ui_pilot.observe',return_value={'browserRunId':'same-browser-test'}),\
+                 patch('native_ui_live.Live'),patch.object(ui_m1,'execute',return_value=0) as execute,\
+                 patch.object(promo_session,'capture_plan',return_value={}):
+                s.film()
+                self.assertEqual(execute.call_args.args[3],s.ui_records)
+                self.assertTrue(execute.call_args.args[2]['plan']['retainDemoOnFailure'])
+                self.assertTrue(s.ui_records.is_dir())
+                with self.assertRaises(FileExistsError):s.film()
+                self.assertEqual(execute.call_count,1)
+
     def test_continuation_layout_reads_the_preserved_fresh_identity(self):
         s=promo_session.Session.__new__(promo_session.Session)
         s.config={};s.plan={'retireTest':None};s.context={'runId':'preserved-fresh-test'}
@@ -208,6 +226,43 @@ class ScenarioTests(unittest.TestCase):
             fake.film.assert_called_once();fake.cleanup.assert_called_once();fake.deliver.assert_called_once()
             report=json.loads((root/'promo-report.json').read_text())
             self.assertEqual(report['code'],'TRANSITION_FAILED_NO_REPLAY');self.assertTrue(report['cleanupConfirmed'])
+
+    def test_filming_continuation_failures_keep_demo_and_skip_all_teardown(self):
+        for failure in ('preflight','prepare','film','deliver'):
+            with self.subTest(failure=failure),directory(WORKSPACE) as root:
+                fake=Mock();fake.root=root;fake.edits=root/'absent';fake.clips=[]
+                fake.retain_demo_on_failure=True
+                for name in ('preflight','retire','prepare','film','cleanup','deliver','final_cleanup'):
+                    getattr(fake,name).return_value={}
+                getattr(fake,failure).side_effect=ValueError('HARNESS_EVIDENCE_FAILED')
+                fake.preserve_for_recovery.return_value={'demoOwnersPreserved':True}
+                with contextlib.redirect_stdout(io.StringIO()):self.assertEqual(promo_session.execute(fake),2)
+                fake.cleanup.assert_not_called()
+                fake.final_cleanup.assert_not_called();fake.preserve_for_recovery.assert_called_once()
+                self.assertTrue(json.loads((root/'promo-report.json').read_text())['demoRetainedForRecovery'])
+
+    def test_successful_continuation_exports_before_normal_final_cleanup(self):
+        with directory(WORKSPACE) as root:
+            calls=[]
+            class Fake:
+                edits=root/'absent';retain_demo_on_failure=True
+            fake=Fake();fake.root=root
+            for name in ('preflight','retire','prepare','film','cleanup','deliver','final_cleanup'):
+                def run(n=name):calls.append(n);return {}
+                setattr(fake,name,run)
+            with contextlib.redirect_stdout(io.StringIO()):self.assertEqual(promo_session.execute(fake),0)
+            self.assertLess(calls.index('deliver'),calls.index('cleanup'))
+            self.assertTrue(json.loads((root/'promo-report.json').read_text())['cleanupConfirmed'])
+
+    def test_recovery_preservation_stops_capture_without_touching_demo_or_native_runner(self):
+        with directory(WORKSPACE) as root:
+            s=promo_session.Session.__new__(promo_session.Session);s.root=root
+            s.context={'runId':'same-test'};s.active={'segment':'S1'};s.clips=[]
+            s.recorder=Mock();s.recorder.root='/exact-capture';s.recorder.owner='owner';s.recorder.close.return_value=True
+            s.native=Mock();s.step=Mock();s.media=Mock()
+            self.assertTrue(s.preserve_for_recovery()['demoOwnersPreserved'])
+            s.recorder.close.assert_called_once();s.native.close.assert_not_called();s.step.assert_not_called()
+            s.media.remote.assert_not_called()
 
     def test_every_failure_stops_actions_and_always_attempts_cleanup(self):
         phases=['preflight','retire','prepare','film','cleanup','deliver','final_cleanup']
