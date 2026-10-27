@@ -18,16 +18,17 @@ export function moving(c) {return c?.fresh===true && c.held===false && c.mode===
 export function stopped(c) {return c?.fresh===true && !c.held && c.mode==='SAFE_STOP' && c.speed>=0 && c.speed<.05 && c.brake>=.99;}
 export function emptyFactoryService(text) {return /Not installed|Service not observed/.test(text) && !/Capability V[123]|release\s+\d/i.test(text);}
 export function reconciledVdp(resume,operations,snapshot,platform) {
-  assert(['connect-before-S1','connected-before-S1'].includes(resume?.stage) && /^\d+\.\d+\.\d+$/.test(resume.version),'PROMO_RESUME_SCOPE_INVALID');
+  assert(['connect-before-S1','connected-before-S1','after-S1'].includes(resume?.stage) && /^\d+\.\d+\.\d+$/.test(resume.version),'PROMO_RESUME_SCOPE_INVALID');
   assert(operations.active===null && !operations.uncertain,'PROMO_RESUME_OWNER_NOT_IDLE');
   for(const [id,action] of [[resume.publishRequest,'publish'],[resume.provisionRequest,'provision']]) {
     const rows=operations.jobs.filter(j=>j.id===id && j.action===action && j.state==='COMPLETED');
     assert(rows.length===1 && (action!=='publish' || rows[0].version===resume.version),'PROMO_RESUME_RECEIPT_CHANGED');
   }
-  if(resume.stage==='connected-before-S1')assert(operations.jobs.filter(j=>j.id===resume.connectRequest
+  if(resume.stage!=='connect-before-S1')assert(operations.jobs.filter(j=>j.id===resume.connectRequest
     && j.action==='connect-test' && j.state==='COMPLETED').length===1,'PROMO_RESUME_CONNECTION_RECEIPT_REQUIRED');
   assert(snapshot.registrationComplete===true && platform.state==='CURRENT' && platform.value?.online==='ONLINE'
-    && platform.value.pendingVersion===resume.version && platform.value.installedVersion==='0.0.0','PROMO_RESUME_PENDING_VDP_REQUIRED');
+    && (resume.stage==='after-S1'?platform.value.installedVersion===resume.version:
+      platform.value.pendingVersion===resume.version && platform.value.installedVersion==='0.0.0'),'PROMO_RESUME_PENDING_VDP_REQUIRED');
   return {version:resume.version,profile:'v1'};
 }
 export function recordKey(row) {return JSON.stringify([row.message.messageType,row.message.serviceVersion,row.message.eventId,row.backendReceivedAt]);}
@@ -65,6 +66,13 @@ export async function run(input) {
       await new Promise(r=>setTimeout(r,cadence));}
   }
   async function hold(seconds){const end=performance.now()+seconds*1000;while(performance.now()<end){await guard(true);await new Promise(r=>setTimeout(r,250));}}
+  const missed=code=>record({segment:active,outcome:'MISSED_SHOT',code,endStateVerified:true});
+  async function transient(check,end,code,budget=180000){let seen=false;
+    await until(async()=>{if(await check()){seen=true;return true;}return input.plan.allowMissedShots && await end();},code,budget);
+    if(!seen)missed(code);return seen;
+  }
+  async function visual(check,end,code){try{await check();return true;}catch(error){
+    if(!input.plan.allowMissedShots || !await end())throw error;missed(code);return false;}}
   async function operate(expected,click,budget=420000) {
     await capture({action:'phase',event:{phase:expected.action,visible:(active?'recording '+active+': ':'background: ')+expected.action+'; Presenter visible'}});
     await guard(true);await until(async()=>idle(await read('operations'),session),'PROMO_OWNER_NOT_IDLE',30000);
@@ -87,11 +95,12 @@ export async function run(input) {
     // All marked states get a still and at least a short readable hold.
     await hold(declared?.sec??readable);
   }
-  async function native(suffix,action,predicate) {
+  async function native(suffix,action,predicate,endPredicate=null) {
     await guard(true);const gate={schemaVersion:1,stage:'promo-'+suffix,action,test:input.test,sessionId:session,state:'WAITING_FOR_UI_CLICK'};
     const receipt=await broker.request('native',gate,150000);
     assert(receipt.state==='INPUT_DISPATCHED_THROUGH_NATIVE_RUNNER','PROMO_NATIVE_RECEIPT_MISSING');
-    await until(predicate,'PROMO_NATIVE_EFFECT_NOT_OBSERVED',180000);
+    if(endPredicate)return transient(predicate,endPredicate,'PROMO_NATIVE_TRANSIENT_NOT_OBSERVED');
+    await until(predicate,'PROMO_NATIVE_EFFECT_NOT_OBSERVED',180000);return true;
   }
   const controller=async()=>(await query('local')).controller;
   async function drive(s){if(!moving(await controller()))await native(s.toLowerCase()+'-drive','Autopilot',async()=>moving(await controller()));}
@@ -112,7 +121,8 @@ export async function run(input) {
   }
   async function visibleInstalled(team,profile,release){
     await until(async()=>installed(await query(team==='platform'?'component':'service',team==='platform'?undefined:team),team,release),'PROMO_INSTALL_NOT_CONFIRMED');
-    await button('Vehicle').click();await expect(button(cards[team])).toContainText('Capability '+profile.toUpperCase()+' · release '+release,{timeout:30000});
+    await button('Vehicle').click();return visual(()=>expect(button(cards[team])).toContainText('Capability '+profile.toUpperCase()+' · release '+release,{timeout:10000}),
+      async()=>installed(await query(team==='platform'?'component':'service',team==='platform'?undefined:team),team,release),'PROMO_VISIBLE_INSTALL_SHOT_MISSING');
   }
   async function service(team,profile,{first=false,motion=false,waiting=false}={}) {
     if(motion)await drive(active);
@@ -121,54 +131,58 @@ export async function run(input) {
       await confirmed({action:'service-assign',serviceId:prep.serviceId},()=>button('Assign to Test').click(),'Assign service to Test');
       await mark(team.toUpperCase()+'_'+profile.toUpperCase()+'_ASSIGNED');
     } else if(active==='S3a')await mark('BRAKE_V3_ASSIGNED','Presenter','Existing assignment retained; newly published v3 delivered serially');
-    if(motion){await until(async()=>{
+    if(motion){const seen=await transient(async()=>{
       const c=await controller(), p=await read('platform'),inventory=p.value?.inventory, id=inventory?.teamServiceIds?.[team];
       return moving(c) && p.state==='CURRENT' && (inventory?.serviceDetails?.[id]?.value??[]).some(row=>
         row.service_versions?.pending_service_version?.version===prep.version);
-    },'PROMO_INSTALL_WHILE_MOVING_NOT_OBSERVED');
-      if(team==='brake')await mark('BRAKE_V1_INSTALLING_WHILE_MOVING','Driving Control','Fresh Autopilot speed >3 km/h and matching service install observed');}
-    await visibleInstalled(team,profile,prep.version);
-    if(waiting){await mark('BRAKE_V3_INSTALLED');await button(cards.brake).click();
-      await expect(dialog()).toContainText('Required VDP profile not installed');await mark('BRAKE_V3_WAITING');await close();}
-    else if(active!=='S3b')await mark(team.toUpperCase()+'_'+profile.toUpperCase()+'_RUNNING');
+    },async()=>installed(await query('service',team),team,prep.version),'PROMO_INSTALL_WHILE_MOVING_NOT_OBSERVED');
+      if(seen && team==='brake')await mark('BRAKE_V1_INSTALLING_WHILE_MOVING','Driving Control','Fresh Autopilot speed >3 km/h and matching service install observed');}
+    const shown=await visibleInstalled(team,profile,prep.version);
+    if(waiting){if(shown)await mark('BRAKE_V3_INSTALLED');
+      const text=await visual(async()=>{await button(cards.brake).click();await expect(dialog()).toContainText('Required VDP profile not installed',{timeout:10000});},
+        async()=>installed(await query('service','brake'),'brake',prep.version),'BRAKE_V3_WAITING');
+      if(text)await mark('BRAKE_V3_WAITING');if(await dialog().count())await close();}
+    else if(shown && active!=='S3b')await mark(team.toUpperCase()+'_'+profile.toUpperCase()+'_RUNNING');
     return prep;
   }
   async function vdp(profile,initial=false){
     await drive(active);const prep=initial?releases.platform:await publish('platform',profile);
     await button('Vehicle').click();
-    await until(async()=>{const p=await read('platform');return p.state==='CURRENT' && p.value?.pendingVersion===prep.version;},'PROMO_VDP_PENDING_SHOT_MISSING');
-    await button(cards.platform).click();await expect(dialog()).toContainText('Pending '+prep.version);
-    if(['S1','S3b'].includes(active))await mark('VDP_'+profile.toUpperCase()+'_PENDING');
+    const end=async()=>installed(await query('component'),'platform',prep.version);
+    const pending=await transient(async()=>{const p=await read('platform');return p.state==='CURRENT' && p.value?.pendingVersion===prep.version;},end,'PROMO_VDP_PENDING_SHOT_MISSING');
+    let shown=false;if(pending)shown=await visual(async()=>{await button(cards.platform).click();await expect(dialog()).toContainText('Pending '+prep.version,{timeout:10000});},end,'PROMO_VDP_PENDING_SHOT_MISSING');
+    if(shown && ['S1','S3b'].includes(active))await mark('VDP_'+profile.toUpperCase()+'_PENDING');
     await native(active.toLowerCase()+'-safe','Safe Stop',async()=>stopped(await controller()));
     if(['S1','S3b'].includes(active))await mark('SAFE_STOP','Driving Control','Fresh Safe Stop speed rounds to 0.0 km/h; full brake',0.1);
     if(initial){
       // Do not relabel pending or installed as applying. Observe native FOTA's
       // reported update state while the installed-details surface is visible.
-      await until(async()=>{const p=await read('platform');return /install|apply|updat/i.test(p.value?.updateStatus??'')
-        && !/installed|complete|success/i.test(p.value?.updateStatus??'') && (await dialog().innerText()).includes('Pending');},'PROMO_VDP_APPLYING_SHOT_MISSING',120000,100);
-      await mark('VDP_V1_APPLYING');
+      const applying=await transient(async()=>{const p=await read('platform');return /install|apply|updat/i.test(p.value?.updateStatus??'')
+        && !/installed|complete|success/i.test(p.value?.updateStatus??'') && await dialog().count()>0 && (await dialog().innerText()).includes('Pending');},end,'PROMO_VDP_APPLYING_SHOT_MISSING',120000);
+      if(applying)await mark('VDP_V1_APPLYING');
     }
-    await close();
-    await visibleInstalled('platform',profile,prep.version);await mark('VDP_'+profile.toUpperCase()+'_INSTALLED');
+    if(await dialog().count())await close();
+    if(await visibleInstalled('platform',profile,prep.version))await mark('VDP_'+profile.toUpperCase()+'_INSTALLED');
   }
   async function backend(team){await button('Vehicle').click();await button((team==='brake'?'Brake':'Tire')+' backend Open dashboard').click();
     await expect(dialog()).toBeVisible();await expect(dialog().getByRole('button',{name:'Refresh backend',exact:true})).toBeVisible();}
   async function maneuver(team,offline=false){const prior=await query('exercise'),before=offline?null:await query('backend',team);
-    await native(active.toLowerCase()+'-'+team,team==='brake'?'Brake maneuver':'Tire maneuver',async()=>{
-      const e=await query('exercise-live');return e.id!==prior.id && e.kind===team && e.fresh && e.ownerMatches && e.state==='RUNNING';});
-    if(!offline)await mark(team==='brake'?'BRAKE_MANEUVER_START':'TIRE_MANEUVER_START','CARLA','Controller independently reports the exact new native exercise RUNNING');
+    const started=await native(active.toLowerCase()+'-'+team,team==='brake'?'Brake maneuver':'Tire maneuver',async()=>{
+      const e=await query('exercise-live');return e.id!==prior.id && e.kind===team && e.fresh && e.ownerMatches && e.state==='RUNNING';},async()=>completedExercise(await query('exercise'),prior,team));
+    if(!offline && started)await mark(team==='brake'?'BRAKE_MANEUVER_START':'TIRE_MANEUVER_START','CARLA','Controller independently reports the exact new native exercise RUNNING');
     await until(async()=>completedExercise(await query('exercise'),prior,team),'PROMO_MANEUVER_NOT_COMPLETED');
     if(offline)return;
     if(team==='brake')await mark('BRAKE_EVENT','CARLA','Native Brake exercise completed with physical-stop receipt');
     if(team==='brake'){
-      await until(async()=>(await capture({action:'guard'})).adviceVisible===true,'PROMO_ADVICE_NOT_VISIBLE',120000);
-      await mark('BRAKE_ADVICE_SHOWN','Driving Control','Visible recommendation OCR; still requires human visual review');
+      const advice=await transient(async()=>(await capture({action:'guard'})).adviceVisible===true,
+        async()=>(await query('backend',team)).products.some(p=>!before.productIds.includes(p.id) && p.version===releases[team].version),'PROMO_ADVICE_NOT_VISIBLE',120000);
+      if(advice)await mark('BRAKE_ADVICE_SHOWN','Driving Control','Visible recommendation OCR; still requires human visual review');
     }
     await until(async()=>(await query('backend',team)).products.some(p=>!before.productIds.includes(p.id) && p.version===releases[team].version),'PROMO_NEW_PRODUCT_MISSING');
     await backend(team);await mark(team==='brake'?'BRAKE_BACKEND_RESULT':'TIRE_RESULT','backend card');await close();
   }
   async function segment(id,fn){active=id;console.log(id+': STARTED');await capture({action:'start',segment:id});
-    const began=performance.now();await fn();await hold(1);await capture({action:'stop',segment:id});
+    const began=performance.now();await fn();await hold(1);await capture({action:'stop',segment:id,event:{endStateVerified:true}});
     stages.push({stage:id,outcome:'PASS',seconds:(performance.now()-began)/1000});active=null;console.log(id+': PASS');}
   try {
     browser=await chromium.launchPersistentContext(input.profileDirectory,{executablePath:input.browserExecutable,headless:false,
@@ -208,7 +222,7 @@ export async function run(input) {
     await confirmed({action:'provision'},()=>button('Provision to Test').click(),'Provision Test Vehicle');
     }
     await button('Vehicle').click();
-    if(input.plan.resume?.stage!=='connected-before-S1')
+    if(!['connected-before-S1','after-S1'].includes(input.plan.resume?.stage))
       await confirmed({action:'connect-test'},()=>button('Connect in Manual').click(),'Connect in Manual');
     const handlers={
       S1:()=>vdp('v1',true),S2:()=>service('brake','v1',{first:true,motion:true}),
@@ -262,7 +276,7 @@ export async function run(input) {
       S7:async()=>{await road('S7');await drive('S7');await mark('BROLL_DRIVE','CARLA','Brand review required; no approved route, S7-only retake if necessary');
         await hold(input.plan.s7DriveSeconds);await mark('SESSION_END','CARLA','Drive complete; normal Stop-and-keep-data follows');}
     };
-    for(const row of input.plan.segments.filter(r=>r.id!=='S0'))await segment(row.id,handlers[row.id]);
+    for(const row of input.plan.segments.filter(r=>r.id!=='S0' && !(input.plan.resume?.stage==='after-S1' && r.id==='S1')))await segment(row.id,handlers[row.id]);
     if(!input.plan.retainDemoOnFailure){
       await button('Demo controls').click();await dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click();
       await operate({action:'stop-demo'},()=>dialog().getByRole('button',{name:'Stop demo and keep data',exact:true}).click());

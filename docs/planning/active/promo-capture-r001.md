@@ -164,6 +164,19 @@ operation once, then independently resolved the connected, fresh native owner.
 S1 starts only with that operation's exact completed receipt; it does not replay
 provisioning or publication. No product behavior or signed helper changed.
 
+At 16:01 the operator replaced the remaining segment harness with one continuous
+recording. `promo_continuous.py` is glue over the existing normal journey owner,
+capture/export adapter and retained native runner. It performs S2-S7 on the
+existing Test, reuses any already completed listed release, records M1 host-clock
+action/end-state timeline lines, and holds observed end states for nine seconds.
+`promo_continuous_view.mjs` navigates only read-only Presenter views and can open
+the matching offline record. It submits no product mutations. The recorder runs
+through the final normal Stop-and-keep-data, then exports the existing 90-second
+H.264 parts under `continuous/`. A known failed operation has one normal retry;
+uncertain outcomes are reconciled before any replay. Harness failure preserves
+the recorder and demo for recovery. Preparation uses syntax sanity checks only,
+as requested; no native build, signer or additional binary is introduced.
+
 ## Plan and execution inputs
 
 Planning reads only the request and writes no record directory or remote state:

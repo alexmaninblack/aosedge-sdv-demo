@@ -287,7 +287,12 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         if segment!='calibration':
             expected=set(next(r['marks'] for r in self.request['segments'] if r['id']==segment))
             if segment=='S6':expected.discard('OFFLINE_ADVICE_SHOWN')
-            h.require(expected <= {e['mark'] for e in self.active['events']},'PROMO_REQUIRED_EFFECT_MARK_MISSING')
+            missing=sorted(expected-{e['mark'] for e in self.active['events']})
+            h.require(not missing or (getattr(self,'allow_missed_shots',False) is True
+                      and (args.get('event') or {}).get('endStateVerified') is True),'PROMO_REQUIRED_EFFECT_MARK_MISSING')
+            if missing:
+                self.active['missingMarks']=missing
+                h.atomic(self.active['private']/'missed-marks.json',dict(segment=segment,marks=missing,endStateVerified=True))
         completion=self.recorder.finish(stop=segment!='calibration')
         self.active.update(completion=completion,recorder=self.recorder)
         clip=self.active;self.clips.append(clip);self.active=None
@@ -331,10 +336,11 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         ui_records=getattr(self,'ui_records',self.root)
         if ui_records!=self.root:ui_records.mkdir(mode=0o700)
         initial=ui_pilot.observe(self.transport,self.config,test,'running')
-        self.native=Live(self.transport,self.config,test,Path(self.plan['nativeBuild']),self.root,self.plan['nativeRunId'],scenario='promo-capture')
+        if self.native is None:self.native=Live(self.transport,self.config,test,Path(self.plan['nativeBuild']),self.root,self.plan['nativeRunId'],scenario='promo-capture')
         filming_plan=capture_plan(self.request)
         if getattr(self,'retain_demo_on_failure',False) is True:filming_plan['retainDemoOnFailure']=True
         if getattr(self,'film_resume',None):filming_plan['resume']=self.film_resume
+        if getattr(self,'allow_missed_shots',False) is True:filming_plan['allowMissedShots']=True
         code=ui_m1.execute(self.transport,self.tools,dict(test=test,browserTest=initial['browserRunId'],
             nativeRunner=True,windowBounds=dict(zip(('left','top','width','height'),self.layout['browserBounds'])),
             plan=filming_plan),ui_records,
@@ -400,6 +406,8 @@ print(json.dumps(dict(monotonicSeconds=time.monotonic(),wall=datetime.datetime.n
         h.atomic(self.edits/'reconciliations.json',self.reconciliations)
         with (self.edits/'report.md').open('a') as stream:
             stream.write('\nRead-only reconciliations: '+json.dumps(self.reconciliations)+'\n')
+            stream.write('\nMissed shots (end states verified; no fabricated marks): '+json.dumps([
+                dict(segment=c['segment'],missingMarks=c['missingMarks']) for c in self.clips if c.get('missingMarks')])+'\n')
         return dict(masterFolder=str(self.master),editFolder=str(self.edits),files=len(outputs),marks=len(self.marks))
 
     def final_cleanup(self):
@@ -457,7 +465,7 @@ def execute(session):
     h.atomic(session.root/'promo-report.json',report)
     if isinstance(session,Session):
         report['reconciliations']=session.reconciliations
-        report['segments']=[dict(segment=s['id'],status='recorded' if any(c['segment']==s['id'] for c in session.clips)
+        report['segments']=[dict(segment=s['id'],status=('partial' if any(c['segment']==s['id'] and c.get('missingMarks') for c in session.clips) else 'recorded') if any(c['segment']==s['id'] for c in session.clips)
             else 'partial' if session.active and session.active['segment']==s['id'] else 'not-recorded',
             reason=None if any(c['segment']==s['id'] for c in session.clips) else code)
             for s in capture_plan(session.request)['segments']]
