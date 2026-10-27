@@ -168,6 +168,33 @@ class CaptureTestScenario(unittest.TestCase):
 
 
 class InstallSigningGate(unittest.TestCase):
+    def test_prepare_signing_compiles_once_and_stops_without_probe_or_key_use(self):
+        with scratch_directory(WORKSPACE) as root, contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(installer, 'preflight', return_value={}), \
+                 patch.object(installer, 'install', return_value={'status':'COMPILED_NOT_SIGNED'}) as build, \
+                 patch.object(installer, 'reconcile_signature', return_value={
+                     'signatureVerified':False,'code':'M1_CAPTURE_SIGNING_REQUIRES_OPERATOR'}) as reconcile, \
+                 patch.object(installer, 'permission_probe') as probe, \
+                 patch.object(installer, 'remote_python', return_value=json.dumps({
+                     'helperExited':True,'buildProcessesExited':True})):
+                self.assertEqual(installer.execute({'user':'tester'}, {}, root, 'unit', prepare_signing=True),2)
+            report=json.loads((root/'install-report.json').read_text())
+        self.assertTrue(build.call_args.kwargs['prepare_signing']);build.assert_called_once()
+        reconcile.assert_called_once();probe.assert_not_called()
+        self.assertTrue(report['cleanupConfirmed']);self.assertEqual(report['cloudCalls'],0)
+
+    def test_dialog_or_accessibility_refusal_never_reports_permission_ready(self):
+        for code in ('SYSTEM_DIALOG_VISIBLE','DIALOG_GUARD_ACCESSIBILITY_REQUIRED'):
+            with self.subTest(code=code), scratch_directory(WORKSPACE) as root, contextlib.redirect_stdout(io.StringIO()):
+                with patch.object(installer,'preflight',return_value={}), \
+                     patch.object(installer,'reconcile_signature',return_value={'signatureIdentity':installer.M1_SIGNER}), \
+                     patch.object(installer,'permission_probe',return_value=dict(helperExited=True,
+                         screenRecordingPermitted=True,dialogGuardReady=False,dialogGuardCode=code)), \
+                     patch.object(installer,'remote_python',return_value=json.dumps(dict(helperExited=True,buildProcessesExited=True))):
+                    self.assertEqual(installer.execute({'user':'tester'}, {}, root, 'unit', reconcile=True),2)
+                report=json.loads((root/'install-report.json').read_text())
+                self.assertEqual(report['code'],code);self.assertEqual(report['outcome'],'BLOCKED')
+
     def test_reconciliation_never_rebuilds_or_replays_key_use(self):
         with scratch_directory(WORKSPACE) as root, contextlib.redirect_stdout(io.StringIO()):
             with patch.object(installer, 'preflight', return_value={}), \

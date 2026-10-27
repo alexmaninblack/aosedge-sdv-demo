@@ -53,7 +53,7 @@ and [current baseline](../../docs/qualification/current-baseline.md).
 | `continuous_ui_campaign.py` | Retained-Test visible release, installed-view, Reset, moving-SOTA and Stop/Start campaign with one browser/native session and cleanup |
 | `setup_first_use_campaign.py` | Separate signed native Setup first-use profile, including certificate issuance for existing authorized accounts |
 | `ui_pilot.py` | Bounded diagnosis or explicitly selected visible M1 UI scenario on an existing Test; not a substitute for the complete campaign |
-| `promo_capture_install.py` | M1 windowless capture-helper installation and read-only signature/Screen Recording reconciliation; no demo or Cloud operations |
+| `promo_capture_install.py` | M1 windowless capture-helper installation, operator command preparation (`--prepare-signing`), and read-only signature/Screen Recording/Accessibility/dialog reconciliation; no demo or Cloud operations |
 | `promo_capture_campaign.py` | R-001 offline plan, isolated capture test and explicit fresh-Test S0–S7 campaign; pinned guards, fixed-quality numbered exports, marks and Stop-and-keep-data. See the [handoff and prerequisites](../../docs/planning/active/promo-capture-r001.md); new source is unit-tested, not M1-qualified |
 
 Prepare the exact private target/candidate selection before starting. A private
