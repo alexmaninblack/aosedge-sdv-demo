@@ -18,11 +18,21 @@ let campaignStages = ["vdp-v1-safe":"driving.safe-stop", "vdp-v2-safe":"driving.
     "moving-sota-autopilot":"driving.autopilot", "moving-sota-safe-stop":"driving.safe-stop",
     "campaign-brake-moving-maneuver":"driving.brake-maneuver", "campaign-brake-moving-return":"driving.return-to-road",
     "campaign-tire-moving-maneuver":"driving.tire-maneuver", "campaign-tire-moving-return":"driving.return-to-road"]
-let liveStages = controlStages.merging(campaignStages) { first, _ in first }
+let promoStages = ["promo-s1-drive":"driving.autopilot", "promo-s2-drive":"driving.autopilot",
+    "promo-s2b-drive":"driving.autopilot", "promo-s2c-drive":"driving.autopilot", "promo-s3a-drive":"driving.autopilot",
+    "promo-s3b-drive":"driving.autopilot", "promo-s4-drive":"driving.autopilot", "promo-s5-drive":"driving.autopilot",
+    "promo-s6-drive":"driving.autopilot", "promo-s7-drive":"driving.autopilot",
+    "promo-s1-safe":"driving.safe-stop", "promo-s2b-safe":"driving.safe-stop", "promo-s3b-safe":"driving.safe-stop",
+    "promo-s4-return":"driving.return-to-road", "promo-s5-return":"driving.return-to-road",
+    "promo-s6-return":"driving.return-to-road", "promo-s7-return":"driving.return-to-road",
+    "promo-s4-brake":"driving.brake-maneuver", "promo-s5-tire":"driving.tire-maneuver", "promo-s6-brake":"driving.brake-maneuver",
+    "promo-s6-off":"driving.external-network", "promo-s6-on":"driving.external-network"]
+let liveStages = controlStages.merging(campaignStages) { first, _ in first }.merging(promoStages) { first, _ in first }
 func scenarioStages(_ name: String?) -> [String: String]? {
     switch name {
     case nil, "native-controls": return controlStages
     case "continuous-campaign": return campaignStages
+    case "promo-capture": return promoStages
     case "moving-sota": return ["moving-sota-autopilot":"driving.autopilot", "moving-sota-safe-stop":"driving.safe-stop"]
     default: return nil
     }
@@ -31,6 +41,14 @@ func validScenario(_ value: Any?) -> Bool {
     guard let value = value else { return true }
     guard let name = value as? String else { return false }
     return scenarioStages(name) != nil
+}
+func networkCanvasPoint(_ frame: CGRect, safe: CGRect, brake: CGRect) throws -> CGPoint {
+    let sx = frame.width / 520, sy = frame.height / 600
+    try requirePilot(sx.isFinite && sy.isFinite && sx > 0.3 && sy > 0.3
+        && abs(safe.midX - (frame.minX+427*sx)) < 3 && abs(safe.midY - (frame.maxY-46*sy)) < 3
+        && abs(brake.midX - (frame.minX+260*sx)) < 3 && abs(brake.midY - (frame.maxY-156*sy)) < 3,
+        "NETWORK_CANVAS_GEOMETRY_CHANGED")
+    return CGPoint(x: frame.minX+260*sx, y: frame.maxY-104*sy)
 }
 func exactProcess<T>(_ pid: pid_t, direct: T?, listed: () -> [T], identifier: (T) -> pid_t) -> T? {
     if let direct = direct { return identifier(direct) == pid ? direct : nil }
@@ -91,7 +109,7 @@ struct PilotRequest {
             frame = numbers.map { CGFloat($0) }
         }
         let action = value["action"] as? String
-        if operation == "click" { try requirePilot(nativeActions.contains(action ?? ""), "REQUEST_ACTION_INVALID") }
+        if operation == "click" { try requirePilot(nativeActions.contains(action ?? "") || action == "driving.external-network", "REQUEST_ACTION_INVALID") }
         var binding: [String: String]?
         if value["binding"] != nil {
             guard let b = value["binding"] as? [String: String] else { throw PilotFailure(code: "LIVE_BINDING_INVALID") }
@@ -101,6 +119,9 @@ struct PilotRequest {
                 && (operation == "quit" && b["stage"] == "native-controls-close"
                     || operation == "click" && liveStages[b["stage"] ?? ""] == action), "LIVE_BINDING_INVALID")
             binding = b
+        }
+        if action == "driving.external-network" {
+            try requirePilot(["promo-s6-off", "promo-s6-on"].contains(binding?["stage"] ?? ""), "NETWORK_COORDINATE_SCOPE_REFUSED")
         }
         self.id = id; self.operation = operation; self.pid = pid_t(pid)
         self.digest = digest; self.action = action; self.frame = frame; self.binding = binding
@@ -251,18 +272,28 @@ final class NativeClient: NSObject, NSApplicationDelegate {
                     let deadline = ProcessInfo.processInfo.systemUptime + 1
                     while !app.isActive && ProcessInfo.processInfo.systemUptime < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
                     try requirePilot(app.isActive, "TARGET_NOT_FOREGROUND")
-                    let element = try unique(window, action)
-                    try requirePilot(stringAttribute(element, kAXRoleAttribute) == kAXButtonRole, "UI_ROLE_MISMATCH")
-                    try requirePilot(boolAttribute(element, kAXEnabledAttribute) == true, "UI_ELEMENT_DISABLED")
-                    let frame = try pointAndSize(element), location = CGPoint(x: frame.midX, y: frame.midY)
+                    let coordinate = action == "driving.external-network"
+                    let element = try unique(window, coordinate ? "driving.controls" : action)
+                    try requirePilot(stringAttribute(element, kAXRoleAttribute) == (coordinate ? kAXGroupRole : kAXButtonRole), "UI_ROLE_MISMATCH")
+                    if !coordinate { try requirePilot(boolAttribute(element, kAXEnabledAttribute) == true, "UI_ELEMENT_DISABLED") }
+                    let frame = try pointAndSize(element)
+                    var location = CGPoint(x: frame.midX, y: frame.midY)
+                    if coordinate {
+                        // Exact pinned ControlView canvas (520×600), scene controls
+                        // present. No caller-supplied point and no general fallback.
+                        try requirePilot(live?["scenario"] as? String == "promo-capture", "NETWORK_COORDINATE_SCOPE_REFUSED")
+                        let safe = try pointAndSize(unique(window, "driving.safe-stop"))
+                        let brake = try pointAndSize(unique(window, "driving.brake-maneuver"))
+                        location = try networkCanvasPoint(frame, safe: safe, brake: brake)
+                    }
                     var hit: AXUIElement?
                     try requirePilot(AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(location.x), Float(location.y), &hit) == .success,
                                      "UI_HIT_TEST_UNAVAILABLE")
                     try requirePilot(hit.map { CFEqual($0, element) } == true, "UI_ELEMENT_OBSTRUCTED")
-                    let (_, _, freshWindow) = try target(request), fresh = try unique(freshWindow, action)
+                    let (_, _, freshWindow) = try target(request), fresh = try unique(freshWindow, coordinate ? "driving.controls" : action)
                     let freshFrame = try pointAndSize(fresh)
                     try requirePilot(CFEqual(fresh, element) && freshFrame == frame
-                        && boolAttribute(fresh, kAXEnabledAttribute) == true && app.isActive, "UI_TARGET_CHANGED")
+                        && (coordinate || boolAttribute(fresh, kAXEnabledAttribute) == true) && app.isActive, "UI_TARGET_CHANGED")
                     guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: location, mouseButton: .left),
                           let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: location, mouseButton: .left) else {
                         throw PilotFailure(code: "UI_INPUT_UNAVAILABLE")
@@ -325,7 +356,26 @@ if CommandLine.arguments.contains("--self-test") {
             for (key, value) in change { binding[key] = value }; broken["binding"] = binding
             if (try? PilotRequest(broken, filename: id + ".json")) != nil { exit(2) }
         }
-        print("PASS native UI request guards"); exit(0)
+        var network = liveValid; network["action"] = "driving.external-network"
+        for stage in ["promo-s6-off", "promo-s6-on"] {
+            var binding = network["binding"] as! [String: String]; binding["stage"] = stage; network["binding"] = binding
+            _ = try PilotRequest(network, filename: id + ".json")
+        }
+        network.removeValue(forKey: "binding")
+        try requirePilot((try? PilotRequest(network, filename: id + ".json")) == nil, "UNBOUND_COORDINATE_ACCEPTED")
+        try requirePilot(scenarioStages("moving-sota")?["promo-s6-off"] == nil
+            && scenarioStages("promo-capture")?["promo-s6-off"] == "driving.external-network", "NETWORK_SCENARIO_SCOPE_INVALID")
+        for scale in [CGFloat(1), CGFloat(0.6), CGFloat(2)] {
+            let frame = CGRect(x: 100, y: 200, width: 520*scale, height: 600*scale)
+            let safe = CGRect(x: 100+352*scale, y: 200+530*scale, width: 150*scale, height: 48*scale)
+            let brake = CGRect(x: 100+182*scale, y: 200+426*scale, width: 156*scale, height: 36*scale)
+            let point = try networkCanvasPoint(frame, safe: safe, brake: brake)
+            try requirePilot(abs(point.x-(100+260*scale)) < 0.00001
+                && abs(point.y-(200+496*scale)) < 0.00001, "NETWORK_COORDINATE_UNIT_FAILED")
+            try requirePilot((try? networkCanvasPoint(frame, safe: safe.offsetBy(dx: 10, dy: 0), brake: brake)) == nil,
+                "NETWORK_GEOMETRY_CHANGE_ACCEPTED")
+        }
+        print("PASS native UI request guards, including exact two-control coordinate scope"); exit(0)
     } catch { exit(2) }
 }
 guard CommandLine.arguments.count == 2 else { exit(2) }

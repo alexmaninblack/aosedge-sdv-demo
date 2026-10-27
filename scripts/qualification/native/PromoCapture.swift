@@ -5,6 +5,9 @@ import AVFoundation
 import ScreenCaptureKit
 import CoreMedia
 import CryptoKit
+import ApplicationServices
+import Vision
+import CoreImage
 import Darwin
 
 // This background-only app has no window, activation, input or Cloud API.
@@ -24,6 +27,108 @@ func desktopUnlocked() -> Bool {
         && s[kCGSessionLoginDoneKey as String] as? Bool == true
         && s["CGSSessionScreenIsLocked"] as? Bool != true
 }
+func captureAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+func consentPhrase(_ raw: String) -> Bool {
+    let text = raw.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    return ["private window picker", "requesting to bypass", "would like to record", "would like to access",
+            "requires your permission", "screen & system audio recording"].contains(where: text.contains)
+}
+func dialogSurface(role: String, subrole: String, title: String, modal: Bool) -> Bool {
+    modal || [kAXDialogSubrole, kAXSystemDialogSubrole].contains(subrole)
+        || role == kAXSheetRole || role == "AXAlert" || consentPhrase(title)
+}
+// Read-only: never press, dismiss, activate or log text from a system dialog.
+func systemDialogCode() -> String? {
+    guard AXIsProcessTrusted() else { return "DIALOG_GUARD_ACCESSIBILITY_REQUIRED" }
+    for app in NSWorkspace.shared.runningApplications where !app.isTerminated && app.processIdentifier != getpid() {
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        var windows: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows)
+        if status == .apiDisabled { return "DIALOG_GUARD_ACCESSIBILITY_REQUIRED" }
+        if status == .cannotComplete && app.isActive { return "DIALOG_GUARD_OBSERVATION_UNAVAILABLE" }
+        var pending = (windows as? [AXUIElement] ?? []).map { ($0, 0) }
+        var visited = 0
+        while let (element, depth) = pending.popLast() {
+            visited += 1
+            if visited > 256 { return "DIALOG_GUARD_TREE_LIMIT" }
+            let role = captureAttribute(element, kAXRoleAttribute) as? String ?? ""
+            let subrole = captureAttribute(element, kAXSubroleAttribute) as? String ?? ""
+            let title = (captureAttribute(element, kAXTitleAttribute) as? String ?? "").lowercased()
+            if dialogSurface(role: role, subrole: subrole, title: title,
+                             modal: captureAttribute(element, kAXModalAttribute) as? Bool == true) {
+                return "SYSTEM_DIALOG_VISIBLE"
+            }
+            if depth < 2 {
+                let sheets = captureAttribute(element, "AXSheets") as? [AXUIElement] ?? []
+                pending += sheets.map { ($0, depth + 1) }
+            }
+        }
+    }
+    return nil
+}
+func visualFacts(_ image: CVPixelBuffer) throws -> (consent: Bool, advice: Bool) {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .fast; request.usesLanguageCorrection = false
+    request.recognitionLanguages = ["en-US"]
+    let scaled = CIImage(cvPixelBuffer: image).transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+    try VNImageRequestHandler(ciImage: scaled).perform([request])
+    let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").lowercased()
+    let consent = consentPhrase(text)
+    // Only an on-screen recommendation qualifies, never a backend advisory receipt.
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let display = CGDisplayBounds(CGMainDisplayID())
+    // Only the telemetry half of the actual combined Driving Control window.
+    // Backend cards containing the same words cannot stand in for local advice.
+    let advice = (request.results ?? []).contains { observation in
+        let phrase = observation.topCandidates(1).first?.string.lowercased() ?? ""
+        guard ["inspection recommended", "replacement recommended"].contains(where: phrase.contains) else { return false }
+        let point = CGPoint(x: display.minX + observation.boundingBox.midX * display.width,
+                            y: display.minY + (1-observation.boundingBox.midY) * display.height)
+        for row in windows where row[kCGWindowLayer as String] as? Int == 0 {
+            guard let raw = row[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: raw as CFDictionary), bounds.contains(point) else { continue }
+            return (row[kCGWindowName as String] as? String) == "CARLA — Driving Control & Telemetry"
+                && point.x > bounds.midX
+        }
+        return false
+    }
+    return (consent, advice)
+}
+func heldSample(_ sample: CMSampleBuffer, at pts: CMTime) throws -> CMSampleBuffer {
+    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+    var held: CMSampleBuffer?
+    try requireCapture(CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+        sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &held) == noErr && held != nil,
+        "MASTER_TERMINAL_HOLD_FAILED")
+    return held!
+}
+struct CFRVerifier {
+    var frames = 0
+    var markers = 0
+    mutating func accept(_ sample: CMSampleBuffer) throws {
+        let count = CMSampleBufferGetNumSamples(sample)
+        if count == 0 { markers += 1; return }
+        try requireCapture(CMSampleBufferIsValid(sample) && CMSampleBufferDataIsReady(sample), "MEDIA_SAMPLE_INVALID")
+        for index in 0..<count {
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .invalid, decodeTimeStamp: .invalid)
+            try requireCapture(CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &timing) == noErr
+                && timing.presentationTimeStamp.isNumeric
+                && abs(timing.presentationTimeStamp.seconds - Double(frames) / 30) < 0.0001,
+                "MEDIA_CFR_VERIFY_FAILED")
+            frames += 1
+        }
+    }
+}
+func verifyMasterDuration(_ url: URL, seconds: Double) async throws {
+    let asset = AVURLAsset(url: url)
+    guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureFailure(code: "MASTER_VIDEO_MISSING") }
+    let range = try await track.load(.timeRange)
+    try requireCapture(abs(range.duration.seconds - seconds) < 0.0001, "MASTER_DURATION_VERIFY_FAILED")
+}
 func displayFacts() throws -> [String: Any] {
     try requireCapture(desktopUnlocked(), "TARGET_DESKTOP_NOT_UNLOCKED")
     let id = CGMainDisplayID()
@@ -39,12 +144,14 @@ func displayFacts() throws -> [String: Any] {
         let name = ($0[kCGWindowOwnerName as String] as? String ?? "").lowercased()
         return ["terminal", "iterm", "warp", "securityagent", "pinentry"].contains { name.contains($0) }
     }
+    let dialog = systemDialogCode()
     return ["displayId": id, "width": mode.pixelWidth, "height": mode.pixelHeight,
             "logicalWidth": mode.width, "logicalHeight": mode.height, "unlocked": true,
             "screenRecordingPermitted": CGPreflightScreenCaptureAccess(), "hostSeconds": hostSeconds(),
             "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0,
             "windowGeometrySha256": SHA256.hash(data: geometryData).map { String(format: "%02x", $0) }.joined(),
-            "unsafeSurfaceVisible": unsafeSurface]
+            "unsafeSurfaceVisible": unsafeSurface, "dialogGuardReady": dialog == nil,
+            "dialogGuardCode": dialog ?? "CLEAR"]
 }
 struct Job {
     let root: URL
@@ -93,6 +200,13 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     var maxGap = 0.0
     var failure: String?
     var firstCallbackHost = 0.0
+    var lastSample: CMSampleBuffer?
+    var terminalHoldFrames = 0
+    var adviceVisible = false
+    var visualHost = 0.0
+    var visionPending = false
+    var lastVisionAt = 0.0
+    let visionQueue = DispatchQueue(label: "org.aosedge.promo.capture.guard")
     init(_ job: Job) throws {
         self.job = job
         writer = try AVAssetWriter(outputURL: job.root.appendingPathComponent("master.mov"), fileType: .mov)
@@ -101,6 +215,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 60_000_000,
                 AVVideoExpectedSourceFrameRateKey: 30, AVVideoMaxKeyFrameIntervalKey: 60]])
         input.expectsMediaDataInRealTime = true
+        input.mediaTimeScale = 60000
         super.init()
         try requireCapture(writer.canAdd(input), "MASTER_ENCODER_UNAVAILABLE")
         writer.add(input)
@@ -115,6 +230,27 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let status = attachments.first?[.status] as? Int,
               status == SCFrameStatus.complete.rawValue, sample.imageBuffer != nil else { return }
         let pts = sample.presentationTimeStamp
+        // First frame is checked before writing. Periodic OCR runs off the
+        // encoder queue; full-resolution moving footage must not wait for OCR.
+        if firstPTS == nil {
+            do {
+                let facts = try visualFacts(sample.imageBuffer!)
+                if facts.consent { failure = "SYSTEM_CONSENT_TEXT_VISIBLE"; return }
+                adviceVisible = facts.advice; visualHost = hostSeconds(); lastVisionAt = visualHost
+            } catch { failure = "DIALOG_FRAME_CHECK_UNAVAILABLE"; return }
+        } else if !visionPending && hostSeconds() - lastVisionAt >= 0.5 {
+            visionPending = true; lastVisionAt = hostSeconds()
+            let pixels = sample.imageBuffer!
+            visionQueue.async {
+                do {
+                    let facts = try visualFacts(pixels)
+                    self.queue.async {
+                        if facts.consent { self.failure = "SYSTEM_CONSENT_TEXT_VISIBLE" }
+                        self.adviceVisible = facts.advice; self.visualHost = hostSeconds(); self.visionPending = false
+                    }
+                } catch { self.queue.async { self.failure = "DIALOG_FRAME_CHECK_UNAVAILABLE"; self.visionPending = false } }
+            }
+        }
         if firstPTS == nil {
             firstCallbackHost = hostSeconds()
             // SCStream PTS is in the host clock domain. Refuse an unclosed clock mapping.
@@ -132,14 +268,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             } catch { failure = "RECORDING_RECEIPT_FAILED"; return }
         }
         guard input.isReadyForMoreMediaData else { backpressureCount += 1; return }
+        if let first = firstPTS, (pts - first).seconds > job.duration - 1.0 / 30 { return }
         if let last = lastPTS { maxGap = max(maxGap, (pts - last).seconds) }
         guard input.append(sample) else { failure = "MASTER_APPEND_FAILED"; return }
-        lastPTS = pts; frameCount += 1
+        lastPTS = pts; lastSample = sample; frameCount += 1
     }
     func record() async throws {
         try requireCapture(CGPreflightScreenCaptureAccess(), "SCREEN_RECORDING_PERMISSION_REQUIRED")
         let facts = try displayFacts()
         try requireCapture(facts["unsafeSurfaceVisible"] as? Bool == false, "CAPTURE_TERMINAL_OR_SECRET_PROMPT_VISIBLE")
+        try requireCapture(facts["dialogGuardReady"] as? Bool == true, facts["dialogGuardCode"] as? String ?? "DIALOG_GUARD_UNAVAILABLE")
         try requireCapture(facts["width"] as? Int == job.width && facts["height"] as? Int == job.height
             && CGMainDisplayID() == job.displayID, "DISPLAY_CHANGED")
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -158,28 +296,58 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         try await stream.startCapture()
         let deadline = hostSeconds() + job.duration + 10
         while hostSeconds() < deadline {
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(nanoseconds: 250_000_000)
             if FileManager.default.fileExists(atPath: job.root.appendingPathComponent("stop.json").path) { break }
             let state = queue.sync { (firstPTS, failure) }
             if state.1 != nil { break }
+            let dialog = systemDialogCode()
+            let visual = queue.sync { (adviceVisible, visualHost) }
+            try jsonFile(["hostSeconds": hostSeconds(), "code": dialog ?? "CLEAR", "pid": getpid(),
+                          "adviceVisible": visual.0, "visualHostSeconds": visual.1],
+                         job.root.appendingPathComponent("guard-state.json"))
+            if let code = dialog { queue.sync { failure = code }; break }
             if let first = state.0, hostSeconds() - first.seconds >= job.duration { break }
             if !desktopUnlocked() || CGMainDisplayID() != job.displayID { queue.sync { failure = "DISPLAY_SESSION_CHANGED" }; break }
         }
-        try await stream.stopCapture()
         let end = hostSeconds()
+        try await stream.stopCapture()
+        let guardDeadline = hostSeconds()+5
+        while queue.sync(execute: { visionPending }) && hostSeconds()<guardDeadline { try await Task.sleep(nanoseconds: 10_000_000) }
+        if queue.sync(execute: { visionPending }) { queue.sync { failure = "DIALOG_FRAME_CHECK_UNAVAILABLE" } }
+        var mediaDuration = 0.0
+        // A real terminal sample is required: endSession alone leaves mdhd short
+        // when ScreenCaptureKit emits no further frames on a static desktop.
+        if let first = firstPTS, let last = lastPTS, let sample = lastSample, failure == nil {
+            let seconds = min(job.duration, max(end - first.seconds, (last - first).seconds + 1.0 / 30))
+            let ticks = Int64(ceil(seconds * 30 - 0.000001))
+            mediaDuration = Double(ticks) / 30
+            let terminal = first + CMTime(value: ticks - 1, timescale: 30)
+            if terminal > last {
+                let deadline = hostSeconds() + 5
+                while !input.isReadyForMoreMediaData && hostSeconds() < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+                try requireCapture(input.isReadyForMoreMediaData && input.append(heldSample(sample, at: terminal)), "MASTER_TERMINAL_HOLD_FAILED")
+                terminalHoldFrames = 1
+            }
+        }
         queue.sync {
             if let first = firstPTS {
-                writer.endSession(atSourceTime: CMTime(seconds: min(end, first.seconds + job.duration), preferredTimescale: 60000))
+                writer.endSession(atSourceTime: first + CMTime(seconds: mediaDuration > 0 ? mediaDuration : min(end-first.seconds, job.duration), preferredTimescale: 60000))
                 input.markAsFinished()
             }
         }
         if firstPTS != nil { await writer.finishWriting() } else { writer.cancelWriting() }
         try requireCapture(firstPTS != nil && frameCount > 0, "CAPTURE_NO_FRAMES")
-        if let failure { throw CaptureFailure(code: failure) }
+        if let failure {
+            try? jsonFile(["outcome": "PAUSED", "code": failure, "videoUsable": false,
+                          "hostSeconds": end, "automaticResume": false], job.root.appendingPathComponent("pause.json"))
+            throw CaptureFailure(code: failure)
+        }
         try requireCapture(writer.status == .completed, "MASTER_FINALIZE_FAILED")
+        try await verifyMasterDuration(job.root.appendingPathComponent("master.mov"), seconds: mediaDuration)
         try jsonFile(["outcome": "PASS", "pid": getpid(), "frames": frameCount,
             "encoderBackpressureFrames": backpressureCount, "maximumSourceGapSeconds": maxGap,
-            "durationSeconds": min(end - firstPTS!.seconds, job.duration), "endHostSeconds": end,
+            "durationSeconds": mediaDuration, "mediaDurationVerified": true,
+            "endHostSeconds": end, "terminalHoldFrames": terminalHoldFrames,
             "sourceCadence": "ScreenCaptureKit change-driven, maximum 30 fps; conform edits to CFR",
             "windowsCreated": 0, "activationRequests": 0, "inputEventsInjected": 0],
             job.root.appendingPathComponent("complete.json"))
@@ -188,10 +356,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 // Media work runs on M1 internal storage, with two decoded frames in memory.
 // Repeated pixels fill idle display intervals; elapsed time is never compressed.
-func renderMedia(_ path: String) async throws {
+func renderMedia(_ path: String, fixture: Bool = false) async throws {
     let request = URL(fileURLWithPath: path)
     let root = request.deletingLastPathComponent()
-    try requireCapture(root.path.hasPrefix(NSHomeDirectory() + "/SDV-Qualification/promo-capture/")
+    try requireCapture((fixture || root.path.hasPrefix(NSHomeDirectory() + "/SDV-Qualification/promo-capture/"))
         && root.standardizedFileURL == root.resolvingSymlinksInPath(), "MEDIA_ROOT_INVALID")
     let attributes = try FileManager.default.attributesOfItem(atPath: root.path)
     try requireCapture((attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid()
@@ -216,8 +384,10 @@ func renderMedia(_ path: String) async throws {
     frames.alwaysCopiesSampleData = false
     reader.add(frames)
     let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
-    let bitrate = min(36_000_000, Int(390_000_000.0 * 8 * 0.94 / (end - start)))
-    try requireCapture(bitrate >= 1_000_000, "SEGMENT_TOO_LONG_FOR_400MB_QUALITY_BUDGET")
+    // Host partitions on 30-fps boundaries. Keep motion quality instead of
+    // reducing bitrate as a segment grows. Verify the actual bytes below.
+    let bitrate = 24_000_000
+    try requireCapture(end - start <= 90.00001, "MEDIA_PART_EXCEEDS_90_SECONDS")
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
         AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
@@ -263,15 +433,17 @@ func renderMedia(_ path: String) async throws {
     let samples = AVAssetReaderTrackOutput(track: exportedTrack, outputSettings: nil)
     verify.add(samples)
     try requireCapture(verify.startReading(), "MEDIA_VERIFY_START_FAILED")
-    var verified = 0
+    var verifier = CFRVerifier()
     while let sample = samples.copyNextSampleBuffer() {
-        try requireCapture(abs(sample.presentationTimeStamp.seconds - Double(verified) / 30) < 0.0001,
-                           "MEDIA_CFR_VERIFY_FAILED")
-        verified += 1
+        try verifier.accept(sample)
     }
+    let verified = verifier.frames
     let exportedSize = try await exportedTrack.load(.naturalSize)
+    let exportedRange = try await exportedTrack.load(.timeRange)
+    let declaredFPS = try await exportedTrack.load(.nominalFrameRate)
     let formats = try await exportedTrack.load(.formatDescriptions)
     try requireCapture(verify.status == .completed && verified == written && exportedSize == size
+        && abs(exportedRange.duration.seconds - Double(written)/30) < 0.0001 && abs(declaredFPS-30) < 0.001
         && formats.first.map { CMFormatDescriptionGetMediaSubType($0) } == kCMVideoCodecType_H264,
         "MEDIA_NATIVE_H264_VERIFY_FAILED")
     let generator = AVAssetImageGenerator(asset: exported)
@@ -290,9 +462,58 @@ func renderMedia(_ path: String) async throws {
         try png.write(to: destination, options: .withoutOverwriting)
     }
     try jsonFile(["outcome": "PASS", "codec": "H.264", "fps": 30, "cfrVerified": true,
-        "frames": verified, "width": Int(size.width), "height": Int(size.height), "bytes": bytes!,
+        "frames": verified, "zeroSampleMarkersSkipped": verifier.markers,
+        "width": Int(size.width), "height": Int(size.height), "bytes": bytes!,
         "durationSeconds": Double(count) / 30, "trimStart": start, "trimEnd": end, "bitrate": bitrate],
         root.appendingPathComponent(name + "-media.json"))
+}
+
+// Offline unit fixture only: synthetic pixels, no AppKit application, display,
+// Accessibility, ScreenCaptureKit, GUI session, product process or network read.
+func mediaSelfTest(_ path: String) async throws {
+    let root = URL(fileURLWithPath: path)
+    try requireCapture(root.path.contains("/.tmp/") && !FileManager.default.fileExists(atPath: root.path), "UNIT_SCRATCH_REQUIRED")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    var pixels: CVPixelBuffer?
+    try requireCapture(CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32BGRA,
+        nil, &pixels) == kCVReturnSuccess, "UNIT_PIXELS_FAILED")
+    CVPixelBufferLockBaseAddress(pixels!, [])
+    memset(CVPixelBufferGetBaseAddress(pixels!), 80, CVPixelBufferGetDataSize(pixels!))
+    CVPixelBufferUnlockBaseAddress(pixels!, [])
+    var format: CMVideoFormatDescription?
+    try requireCapture(CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
+        imageBuffer: pixels!, formatDescriptionOut: &format) == noErr, "UNIT_FORMAT_FAILED")
+    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+    var real: CMSampleBuffer?, marker: CMSampleBuffer?
+    try requireCapture(CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixels!,
+        formatDescription: format!, sampleTiming: &timing, sampleBufferOut: &real) == noErr, "UNIT_SAMPLE_FAILED")
+    try requireCapture(CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: nil,
+        formatDescription: nil, sampleCount: 0, sampleTimingEntryCount: 0, sampleTimingArray: nil,
+        sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &marker) == noErr, "UNIT_MARKER_FAILED")
+    var verify = CFRVerifier();try verify.accept(marker!);try verify.accept(real!);try verify.accept(marker!)
+    try verify.accept(heldSample(real!, at: CMTime(value: 1, timescale: 30)))
+    try requireCapture(verify.frames == 2 && verify.markers == 2, "UNIT_MARKER_COUNT_FAILED")
+    do { try verify.accept(real!);throw CaptureFailure(code: "UNIT_BAD_PTS_ACCEPTED") }
+    catch let error as CaptureFailure { try requireCapture(error.code == "MEDIA_CFR_VERIFY_FAILED", "UNIT_BAD_PTS_ACCEPTED") }
+    try requireCapture(consentPhrase("AosEdge Promo Capture is requesting to bypass the system private\nwindow picker")
+        && dialogSurface(role: "AXWindow", subrole: kAXSystemDialogSubrole, title: "", modal: false)
+        && dialogSurface(role: kAXSheetRole, subrole: "", title: "", modal: false)
+        && !dialogSurface(role: "AXWindow", subrole: "AXStandardWindow", title: "CARLA", modal: false), "UNIT_DIALOG_GUARD_FAILED")
+    let writer = try AVAssetWriter(outputURL: root.appendingPathComponent("master.mov"), fileType: .mov)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+    input.mediaTimeScale = 60000;writer.add(input)
+    try requireCapture(writer.startWriting(), "UNIT_MASTER_START_FAILED");writer.startSession(atSourceTime: .zero)
+    for sample in [real!, try heldSample(real!, at: CMTime(value: 449, timescale: 30))] {
+        let deadline = hostSeconds()+10
+        while !input.isReadyForMoreMediaData && hostSeconds()<deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+        try requireCapture(input.isReadyForMoreMediaData && input.append(sample), "UNIT_MASTER_APPEND_FAILED")
+    }
+    writer.endSession(atSourceTime: CMTime(value: 15, timescale: 1));input.markAsFinished();await writer.finishWriting()
+    try await verifyMasterDuration(root.appendingPathComponent("master.mov"), seconds: 15)
+    let request = root.appendingPathComponent("fixture-render.json")
+    try jsonFile(["name": "fixture", "start": 0.0, "end": 15.0, "stills": [["name": "fixture", "t": 14.9]]], request)
+    try await renderMedia(request.path, fixture: true)
+    print("PROMO_MEDIA_UNIT_PASS: markers, bad-PTS refusal, sparse master terminal hold, 450-frame CFR export and PNG")
 }
 
 @main struct PromoCapture {
@@ -303,6 +524,7 @@ func renderMedia(_ path: String) async throws {
         let response = URL(fileURLWithPath: args[1])
         do {
             switch args[0] {
+            case "--self-test": try await mediaSelfTest(args[1])
             case "probe":
                 var facts = try displayFacts(); facts["pid"] = getpid()
                 try jsonFile(facts, response)
@@ -314,6 +536,7 @@ func renderMedia(_ path: String) async throws {
             }
         } catch {
             let code = (error as? CaptureFailure)?.code ?? "CAPTURE_OPERATION_FAILED"
+            if args[0] == "--self-test" { print(code); exit(2) }
             let target = ["record", "render"].contains(args[0]) ? response.deletingLastPathComponent().appendingPathComponent("failed.json") : response
             try? jsonFile(["outcome": "BLOCKED", "code": code, "pid": getpid()], target)
             exit(2)

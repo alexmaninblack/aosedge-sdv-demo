@@ -28,7 +28,8 @@ def read_request(request,sequence):
               and request['id']==sequence+1 and isinstance(request['args'],dict),
               'UI_BROKER_REQUEST_INVALID')
     args=request['args'];kind=request['kind']
-    fields={'observe':({'label'},{'label'}),'query':({'name','team','release'},{'name'}),'native':(None,None)}
+    fields={'observe':({'label'},{'label'}),'query':({'name','team','release'},{'name'}),'native':(None,None),
+            'capture':({'action','segment','event'},{'action'})}
     h.require(kind in fields,'UI_BROKER_KIND_INVALID')
     if kind=='native': validate(args,args.get('stage'),args.get('action'))
     else:
@@ -46,7 +47,7 @@ def transfer(transport,source,target):
         check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=180)
 
 
-def prepare(transport,workspace,repository,python):
+def prepare(transport,workspace,repository,python, *, allow_downloads=True):
     """Reuse signed local Chrome and installed Playwright, vendor-pinned Node."""
     signature=subprocess.run(['/usr/bin/codesign','-dv','--verbose=4',str(CHROME)],
         check=True,capture_output=True,text=True,timeout=10).stderr
@@ -64,6 +65,7 @@ def prepare(transport,workspace,repository,python):
     cache.mkdir(parents=True,exist_ok=True,mode=0o700)
     node=cache/'node'
     if not node.exists():
+        h.require(allow_downloads, 'EXISTING_PINNED_NODE_REQUIRED_NO_DOWNLOAD')
         with directory(workspace) as scratch:
             archive=scratch/'node.tar.gz'
             subprocess.run(['/usr/bin/curl','--fail','--location','--progress-bar','--connect-timeout','10',
@@ -98,7 +100,7 @@ def prepare(transport,workspace,repository,python):
         ' 2>&1; '+shlex.quote(root+'/node')+' --version',timeout=15)
     h.require('CDHash='+cdhash+'\n' in observed and 'TeamIdentifier=EQHXZ8M8AV\n' in observed
               and observed.rstrip().endswith('v'+NODE_VERSION),'COPIED_UI_TOOLS_CHANGED')
-    for name in ('ui_journey.mjs','ui_pilot.mjs','ui_observer.mjs','ui_read_broker.mjs','ui_geometry.mjs'):
+    for name in ('ui_journey.mjs','ui_pilot.mjs','ui_observer.mjs','ui_read_broker.mjs','ui_geometry.mjs','promo_ui.mjs'):
         transfer(transport,str(HERE/name),root+'/'+name)
     print('visible-m1-tools: ready; no Docker or product installation changes',flush=True)
     return root,pin
@@ -150,8 +152,9 @@ def remote_run_directory(root,records):
     return root+'/runs/'+records.name+'-'+digest
 
 
-def execute(transport,root,value,records,observe,query,python,native=None):
+def execute(transport,root,value,records,observe,query,python,native=None, *, capture=None, script='ui_journey.mjs'):
     """Read broker over SSH stdin/stdout; UI clicks execute on M1, not the broker."""
+    h.require(script in ('ui_journey.mjs','promo_ui.mjs'), 'UI_ENTRY_NOT_ALLOWED')
     remote_records=remote_run_directory(root,records)
     payload=dict(value,visibleM1=True,records=remote_records,modulePath=root+'/node_modules/@playwright/test/package.json',
         browserExecutable=root+'/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -163,7 +166,7 @@ def execute(transport,root,value,records,observe,query,python,native=None):
     program='import json, pathlib, os; os.umask(0o077); p=pathlib.Path('+repr(remote_records)+'); '+\
         'p.mkdir(mode=0o700); (p/"input.json").write_text('+repr(json.dumps(payload))+')'
     h.remote(transport,shlex.quote(python)+' -I -B -c '+shlex.quote(program),timeout=15)
-    process=subprocess.Popen(h.ssh_args(transport)+[shlex.join([root+'/node',root+'/ui_journey.mjs',remote_records+'/input.json'])],
+    process=subprocess.Popen(h.ssh_args(transport)+[shlex.join([root+'/node',root+'/'+script,remote_records+'/input.json'])],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
     sequence=0
     try:
@@ -190,6 +193,9 @@ def execute(transport,root,value,records,observe,query,python,native=None):
                         answer=h.parse((records/'native-ui-click.json').read_bytes())
                         h.require(answer==dict(args,state='CLICKED_THROUGH_CUA'),'NATIVE_UI_WITNESS_MISMATCH')
                         (records/'native-ui-click.json').unlink();(records/'native-ui-gate.json').unlink()
+                elif kind=='capture':
+                    h.require(capture is not None, 'CAPTURE_BROKER_NOT_AVAILABLE')
+                    answer=capture(args)
                 else:
                     raise h.Error('UI_BROKER_KIND_INVALID')
                 response=dict(id=sequence,ok=True,value=answer)
@@ -199,7 +205,7 @@ def execute(transport,root,value,records,observe,query,python,native=None):
                     dict(kind=kind,stage=args.get('stage'),code=code,inputReplayed=False,
                          query=args.get('name') if kind=='query' and args.get('name') in
                          ('component','component-idle','service','backend','combined','local','platform','publication','exercise') else None))
-                response=dict(id=sequence,ok=False)
+                response=dict(id=sequence,ok=False,code=code)
             process.stdin.write(json.dumps(response)+'\n');process.stdin.flush()
         code=process.wait(timeout=15)
     finally:

@@ -56,6 +56,7 @@ class PromoInputGate(unittest.TestCase):
         wait = next(row for row in request['segments'] if row['id'] == 'S3a')
         wait.update(marks=['BRAKE_V3_WAITING'], holds=[dict(at='BRAKE_V3_NOT_READY', sec=8, still=True)])
         request['open_option'] = dict(brake_v3_before_vdp_v3=True)
+        request['alex_answers_2026_10_27'] = dict(s6_network_control='S6 External network OFF then ON only')
         result = promo.capture_plan(request)
         self.assertEqual(result['publicationOrder'][4:6], ['Brake v3', 'VDP v3'])
         self.assertEqual(next(row for row in result['segments'] if row['id'] == 'S3a')['holds'][0]['at'],

@@ -101,13 +101,30 @@ else:
         h.require('code' not in value, value.get('code', 'CAPTURE_COMPLETION_UNCONFIRMED'))
         return value
 
-    def export(self, name, duration, stills):
+    def guard(self):
+        value = self.remote('''
+import json,pathlib,time
+root=pathlib.Path(ROOT)
+if (root/'pause.json').exists():print((root/'pause.json').read_text())
+elif (root/'failed.json').exists():print((root/'failed.json').read_text())
+elif (root/'complete.json').exists():print(json.dumps(dict(code='CAPTURE_ENDED_BEFORE_STAGE')))
+elif (root/'guard-state.json').exists():
+ p=root/'guard-state.json';v=json.loads(p.read_bytes())
+ if time.time()-p.stat().st_mtime>10:v['code']='DIALOG_GUARD_HEARTBEAT_STALE'
+ print(json.dumps(v))
+else:print(json.dumps(dict(code='DIALOG_GUARD_NOT_READY')))
+''')
+        h.require(value.get('code') == 'CLEAR', value.get('code', 'DIALOG_GUARD_UNAVAILABLE'))
+        return value
+
+    def export(self, name, duration, stills, *, start=0):
         h.require(re.fullmatch('[A-Za-z0-9_-]{1,80}', name), 'PROMO_EXPORT_NAME_INVALID')
-        request = dict(name=name, start=0, end=duration, stills=stills)
-        h.atomic(self.records/'export.intent.json', request)
+        h.require(0 < duration <= 90 and start >= 0, 'PROMO_EXPORT_RANGE_INVALID')
+        request = dict(name=name, start=start, end=start+duration, stills=stills)
+        h.atomic(self.records/(name+'-export.intent.json'), request)
         program = 'VALUE='+repr(request)+'''
 import json,os,pathlib,subprocess,time
-root=pathlib.Path(ROOT);p=root/'render.json'
+root=pathlib.Path(ROOT);p=root/(VALUE['name']+'-render.json')
 assert json.loads((root/'owner.json').read_bytes())==dict(requestId=OWNER,app=APP),'CAPTURE_OWNER_CHANGED'
 fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
 os.write(fd,json.dumps(VALUE).encode());os.fsync(fd);os.close(fd)
@@ -131,7 +148,7 @@ else:print(json.dumps(dict(code='EXPORT_COMPLETION_UNCONFIRMED',helperExited=Tru
 ''')
             if value.get('state') != 'RUNNING':
                 self.started = not value.get('helperExited', False)
-                h.atomic(self.records/'media.json', value)
+                h.atomic(self.records/(name+'-media.json'), value)
                 h.require('code' not in value and value.get('cfrVerified') is True,
                           value.get('code', 'PROMO_EXPORT_NOT_VERIFIED'))
                 return value
@@ -139,15 +156,36 @@ else:print(json.dumps(dict(code='EXPORT_COMPLETION_UNCONFIRMED',helperExited=Tru
             time.sleep(3)
         raise h.Error('MEDIA_EXPORT_UNCERTAIN')
 
-    def pull(self, names, destination):
+    def pull(self, names, destination, *, existing=False):
         destination = h.unlinked(destination)
-        destination.mkdir(parents=True, mode=0o700, exist_ok=False)
+        destination.mkdir(parents=True, mode=0o700, exist_ok=existing)
+        identities = self.remote('NAMES='+repr(names)+'''
+import json,pathlib,hashlib
+root=pathlib.Path(ROOT);out={}
+for name in NAMES:
+ assert pathlib.Path(name).name==name and not name.startswith('.'),'TRANSFER_NAME_INVALID'
+ p=root/name;receipt=root/(name+'-transfer-identity.json')
+ if receipt.exists():
+  v=json.loads(receipt.read_bytes());assert v['bytes']==p.stat().st_size and v['mtimeNs']==p.stat().st_mtime_ns,'TRANSFER_SOURCE_CHANGED'
+ else:
+  d=hashlib.sha256()
+  with p.open('rb') as f:
+   while b:=f.read(4*1024*1024):d.update(b)
+  v=dict(bytes=p.stat().st_size,mtimeNs=p.stat().st_mtime_ns,sha256=d.hexdigest())
+  receipt.write_text(json.dumps(v));receipt.chmod(0o600)
+ out[name]=v
+print(json.dumps(out))
+''', timeout=120)
         shell = shlex.join(h.ssh_args(self.transport)[:-1])
         for name in names:
             h.require(Path(name).name == name and not name.startswith('.'), 'PROMO_TRANSFER_NAME_INVALID')
+            h.require(not (destination/name).exists(), 'PROMO_TRANSFER_DESTINATION_EXISTS')
             subprocess.run(['/usr/bin/rsync', '-pt', '-e', shell,
                             self.transport['user']+'@'+self.transport['host']+':'+shlex.quote(self.root+'/'+name),
                             str(destination)+'/' ], check=True, capture_output=True, timeout=180)
+            h.require((destination/name).stat().st_size == identities[name]['bytes']
+                      and h.digest(destination/name) == identities[name]['sha256'], 'PROMO_TRANSFER_DIGEST_MISMATCH')
+        return identities
 
     def close(self):
         return self.remote('''

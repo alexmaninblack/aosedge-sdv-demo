@@ -54,7 +54,7 @@ and [current baseline](../../docs/qualification/current-baseline.md).
 | `setup_first_use_campaign.py` | Separate signed native Setup first-use profile, including certificate issuance for existing authorized accounts |
 | `ui_pilot.py` | Bounded diagnosis or explicitly selected visible M1 UI scenario on an existing Test; not a substitute for the complete campaign |
 | `promo_capture_install.py` | M1 windowless capture-helper installation and read-only signature/Screen Recording reconciliation; no demo or Cloud operations |
-| `promo_capture_campaign.py` | R-001 v2 capture plan, media-clock gates and isolated 15-second capture test; full session execution is blocked/incomplete as recorded in the [handoff](../../docs/planning/active/promo-capture-r001.md) |
+| `promo_capture_campaign.py` | R-001 offline plan, isolated capture test and explicit fresh-Test S0–S7 campaign; pinned guards, fixed-quality numbered exports, marks and Stop-and-keep-data. See the [handoff and prerequisites](../../docs/planning/active/promo-capture-r001.md); new source is unit-tested, not M1-qualified |
 
 Prepare the exact private target/candidate selection before starting. A private
 plan binds the M1, immutable media/manifest, Cloud domain and owners, Test policy,
