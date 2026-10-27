@@ -77,7 +77,7 @@ def transfer(transport, source, target):
                    check=True, capture_output=True, timeout=30)
 
 
-def install(transport, root, records):
+def install(transport, root, records, *, prepare_signing=False):
     inputs = [HERE/'promo_capture_build.py', HERE/'native/PromoCapture.swift',
               HERE.parent/'distribution/build_scratch.py']
     targets = [root+'/scripts/qualification/promo_capture_build.py',
@@ -97,7 +97,7 @@ print('PREPARED')
     remote_python(transport, program)
     for source, target in zip(inputs, targets):
         transfer(transport, source, target)
-    program = 'PINS='+repr(pins)+'\nROOT='+repr(root)+'\nSIGNER='+repr(M1_SIGNER)+'''
+    program = 'PINS='+repr(pins)+'\nROOT='+repr(root)+'\nSIGNER='+repr(M1_SIGNER)+'\nPREPARE_SIGNING='+repr(prepare_signing)+'''
 import hashlib,json,pathlib,subprocess
 for name,pin in PINS.items():assert hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()==pin,'CAPTURE_TRANSFER_CHANGED'
 signers=subprocess.run(['/usr/bin/security','find-identity','-v','-p','codesigning'],capture_output=True,text=True,check=True).stdout
@@ -111,25 +111,27 @@ if child.returncode:
 else:
  p=pathlib.Path(ROOT)/'output';app=p/'AosEdge Promo Capture.app'
  before=json.loads((p/'build-receipt.json').read_bytes())
- fd=__import__('os').open(p/'sign.intent.json',__import__('os').O_WRONLY|__import__('os').O_CREAT|__import__('os').O_EXCL,0o600)
- __import__('os').write(fd,json.dumps(dict(identity=SIGNER,source=before['sourceSha256'])).encode());__import__('os').close(fd)
- signed=subprocess.run(['/usr/bin/codesign','--force','--sign',SIGNER,str(app)],capture_output=True,text=True,timeout=30)
- if signed.returncode:
-  (p/'sign.log').write_text(signed.stderr)
-  print(json.dumps(dict(code='M1_HELPER_SIGNATURE_UNCONFIRMED',compiled=True,signingAttempted=True)))
+ if PREPARE_SIGNING:print(json.dumps(before))
  else:
-  subprocess.run(['/usr/bin/codesign','--verify','--strict','--deep',str(app)],capture_output=True,check=True,timeout=10)
-  before.update(status='SIGNED_NOT_CAPTURE_QUALIFIED',signatureIdentity=SIGNER,
-   executableSha256=hashlib.sha256((app/'Contents/MacOS/PromoCapture').read_bytes()).hexdigest())
-  (p/'build-receipt.json').write_text(json.dumps(before,indent=2)+'\\n')
-  print(json.dumps(before))
+  fd=__import__('os').open(p/'sign.intent.json',__import__('os').O_WRONLY|__import__('os').O_CREAT|__import__('os').O_EXCL,0o600)
+  __import__('os').write(fd,json.dumps(dict(identity=SIGNER,source=before['sourceSha256'])).encode());__import__('os').close(fd)
+  signed=subprocess.run(['/usr/bin/codesign','--force','--sign',SIGNER,str(app)],capture_output=True,text=True,timeout=30)
+  if signed.returncode:
+   (p/'sign.log').write_text(signed.stderr)
+   print(json.dumps(dict(code='M1_HELPER_SIGNATURE_UNCONFIRMED',compiled=True,signingAttempted=True)))
+  else:
+   subprocess.run(['/usr/bin/codesign','--verify','--strict','--deep',str(app)],capture_output=True,check=True,timeout=10)
+   before.update(status='SIGNED_NOT_CAPTURE_QUALIFIED',signatureIdentity=SIGNER,
+    executableSha256=hashlib.sha256((app/'Contents/MacOS/PromoCapture').read_bytes()).hexdigest())
+   (p/'build-receipt.json').write_text(json.dumps(before,indent=2)+'\\n')
+   print(json.dumps(before))
 '''
     receipt = h.parse(remote_python(transport, program, timeout=200))
     h.atomic(records/'helper-build.json', receipt)
     h.require('code' not in receipt, receipt.get('code', 'CAPTURE_BUILD_UNCONFIRMED'))
-    h.require(receipt['status'] == 'SIGNED_NOT_CAPTURE_QUALIFIED'
+    h.require(receipt['status'] == ('COMPILED_NOT_SIGNED' if prepare_signing else 'SIGNED_NOT_CAPTURE_QUALIFIED')
               and receipt['sourceSha256'] == h.digest(HERE/'native/PromoCapture.swift')
-              and receipt['signatureIdentity'] == M1_SIGNER, 'CAPTURE_BUILD_RECEIPT_INVALID')
+              and receipt['signatureIdentity'] == (None if prepare_signing else M1_SIGNER), 'CAPTURE_BUILD_RECEIPT_INVALID')
     return receipt
 
 
@@ -197,7 +199,7 @@ print(json.dumps(value))
     return h.parse(remote_python(transport, program, timeout=30))
 
 
-def execute(transport, config, records, session, *, reconcile=False):
+def execute(transport, config, records, session, *, reconcile=False, prepare_signing=False):
     began = time.monotonic()
     root = helper_root(transport)
     stages = []; outcome = 'BLOCKED'; code = 'PROMO_INSTALL_UNCONFIRMED'; probe = None
@@ -216,16 +218,22 @@ def execute(transport, config, records, session, *, reconcile=False):
         print(json.dumps(dict(stage=name, outcome='PASS')), flush=True)
         return result
     try:
+        h.require(not (reconcile and prepare_signing),'PROMO_INSTALL_MODE_CONFLICT')
         stage('m1-preflight', lambda: preflight(transport, config))
         if reconcile:
             signature = stage('signature-reconciliation', lambda: reconcile_signature(transport, root, records))
             h.require(signature.get('signatureVerified') is not False,
                       signature.get('code', 'CAPTURE_SIGNATURE_UNCONFIRMED'))
+        elif prepare_signing:
+            stage('helper-build-install', lambda: install(transport, root, records, prepare_signing=True))
+            signature = stage('signature-reconciliation', lambda: reconcile_signature(transport, root, records))
+            h.require(False, signature.get('code','M1_CAPTURE_SIGNING_REQUIRES_OPERATOR'))
         else:
             stage('helper-build-install', lambda: install(transport, root, records))
         probe = stage('permission-probe', lambda: permission_probe(transport, root, session))
         h.require(probe.get('helperExited') is True, 'CAPTURE_HELPER_EXIT_UNCONFIRMED')
         h.require(probe.get('screenRecordingPermitted') is True, 'SCREEN_RECORDING_PERMISSION_REQUIRED')
+        h.require(probe.get('dialogGuardReady') is True, probe.get('dialogGuardCode','DIALOG_GUARD_UNAVAILABLE'))
         outcome, code = 'PASS', 'CAPTURE_HELPER_INSTALLED_PERMISSION_READY'
     except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as error:
         value = str(error)
@@ -266,6 +274,7 @@ def main():
     p.add_argument('--records', type=Path, required=True)
     p.add_argument('--session', required=True)
     p.add_argument('--reconcile-signature', action='store_true', help='Verify operator signature; never sign or rebuild')
+    p.add_argument('--prepare-signing', action='store_true', help='Compile on M1 and prepare operator command; never sign or launch')
     args = p.parse_args()
     import re
     h.require(re.fullmatch('[a-z0-9][a-z0-9-]{0,63}', args.session), 'PROMO_SESSION_INVALID')
@@ -274,7 +283,8 @@ def main():
     h.require(not args.records.exists(), 'NEW_PROMO_INSTALL_RECORDS_REQUIRED')
     pin = hashlib.sha256((HERE/'native/PromoCapture.swift').read_bytes()).hexdigest()
     with h.Journal(args.records, pin):
-        return execute(transport, config, args.records, args.session, reconcile=args.reconcile_signature)
+        return execute(transport, config, args.records, args.session, reconcile=args.reconcile_signature,
+                       prepare_signing=args.prepare_signing)
 
 
 if __name__ == '__main__':

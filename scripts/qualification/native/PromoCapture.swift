@@ -40,9 +40,60 @@ func dialogSurface(role: String, subrole: String, title: String, modal: Bool) ->
     modal || [kAXDialogSubrole, kAXSystemDialogSubrole].contains(subrole)
         || role == kAXSheetRole || role == "AXAlert" || consentPhrase(title)
 }
+func menuBarAgentExempt(owner: String, bundle: String, role: String, subrole: String,
+                        title: String, modal: Bool?, bounds: CGRect?, menuBar: CGRect?) -> Bool {
+    guard owner == "MenuBarAgent", bundle == "com.apple.MenuBarAgent",
+          role == kAXWindowRole, subrole == kAXDialogSubrole, title.isEmpty, modal == false,
+          let bounds = bounds, let menuBar = menuBar, menuBar.width > 0, menuBar.height > 0 else { return false }
+    return bounds == menuBar
+}
+func captureBounds(_ element: AXUIElement) -> CGRect? {
+    guard let p = captureAttribute(element, kAXPositionAttribute),
+          let s = captureAttribute(element, kAXSizeAttribute),
+          CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero, size = CGSize.zero
+    guard AXValueGetValue(p as! AXValue, .cgPoint, &point),
+          AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
+    return CGRect(origin: point, size: size)
+}
+func mainMenuBarStrip() -> CGRect? {
+    let id = CGMainDisplayID(), display = CGDisplayBounds(CGMainDisplayID())
+    guard let screen = NSScreen.screens.first(where: {
+        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
+    }) else { return nil }
+    let height = screen.frame.maxY - screen.visibleFrame.maxY
+    guard height > 0, height < display.height, screen.frame.width == display.width else { return nil }
+    return CGRect(x: display.minX, y: display.minY, width: display.width, height: height)
+}
+// Pure guard regression: no display, Accessibility, application or input access.
+func guardSelfTest() throws {
+    let strip = CGRect(x: 0, y: 0, width: 1800, height: 39)
+    func exempt(owner: String = "MenuBarAgent", bundle: String = "com.apple.MenuBarAgent",
+                role: String = kAXWindowRole, subrole: String = kAXDialogSubrole, title: String = "",
+                modal: Bool? = false, bounds: CGRect? = CGRect(x: 0, y: 0, width: 1800, height: 39),
+                menuBar: CGRect? = CGRect(x: 0, y: 0, width: 1800, height: 39)) -> Bool {
+        menuBarAgentExempt(owner: owner, bundle: bundle, role: role, subrole: subrole,
+                          title: title, modal: modal, bounds: bounds, menuBar: menuBar)
+    }
+    try requireCapture(exempt(), "UNIT_MENU_BAR_EXEMPTION_FAILED")
+    let rejected = [exempt(owner: "OtherApp"), exempt(bundle: "other.MenuBarAgent"),
+        exempt(role: kAXSheetRole), exempt(subrole: kAXSystemDialogSubrole), exempt(title: "Allow"),
+        exempt(modal: true), exempt(modal: nil), exempt(bounds: nil), exempt(menuBar: nil),
+        exempt(bounds: strip.offsetBy(dx: 1, dy: 0)), exempt(bounds: strip.offsetBy(dx: 0, dy: 1)),
+        exempt(bounds: CGRect(x: 0, y: 0, width: 1799, height: 39)),
+        exempt(bounds: CGRect(x: 0, y: 0, width: 1800, height: 40)), exempt(menuBar: .zero)]
+    try requireCapture(!rejected.contains(true), "UNIT_MENU_BAR_EXEMPTION_TOO_BROAD")
+    try requireCapture(dialogSurface(role: kAXWindowRole, subrole: kAXDialogSubrole, title: "", modal: false)
+        && dialogSurface(role: kAXSheetRole, subrole: "", title: "", modal: false)
+        && dialogSurface(role: "AXAlert", subrole: "", title: "", modal: false)
+        && dialogSurface(role: kAXWindowRole, subrole: "", title: "", modal: true)
+        && consentPhrase("AosEdge Promo Capture is requesting to bypass the system private window picker"),
+        "UNIT_OTHER_DIALOG_MUST_BLOCK")
+}
 // Read-only: never press, dismiss, activate or log text from a system dialog.
 func systemDialogCode() -> String? {
     guard AXIsProcessTrusted() else { return "DIALOG_GUARD_ACCESSIBILITY_REQUIRED" }
+    let menuBar = mainMenuBarStrip()
     for app in NSWorkspace.shared.runningApplications where !app.isTerminated && app.processIdentifier != getpid() {
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
@@ -57,9 +108,11 @@ func systemDialogCode() -> String? {
             if visited > 256 { return "DIALOG_GUARD_TREE_LIMIT" }
             let role = captureAttribute(element, kAXRoleAttribute) as? String ?? ""
             let subrole = captureAttribute(element, kAXSubroleAttribute) as? String ?? ""
-            let title = (captureAttribute(element, kAXTitleAttribute) as? String ?? "").lowercased()
-            if dialogSurface(role: role, subrole: subrole, title: title,
-                             modal: captureAttribute(element, kAXModalAttribute) as? Bool == true) {
+            let title = captureAttribute(element, kAXTitleAttribute) as? String ?? ""
+            let modal = captureAttribute(element, kAXModalAttribute) as? Bool
+            if dialogSurface(role: role, subrole: subrole, title: title, modal: modal == true)
+                && !menuBarAgentExempt(owner: app.localizedName ?? "", bundle: app.bundleIdentifier ?? "",
+                    role: role, subrole: subrole, title: title, modal: modal, bounds: captureBounds(element), menuBar: menuBar) {
                 return "SYSTEM_DIALOG_VISIBLE"
             }
             if depth < 2 {
@@ -471,6 +524,7 @@ func renderMedia(_ path: String, fixture: Bool = false) async throws {
 // Offline unit fixture only: synthetic pixels, no AppKit application, display,
 // Accessibility, ScreenCaptureKit, GUI session, product process or network read.
 func mediaSelfTest(_ path: String) async throws {
+    try guardSelfTest()
     let root = URL(fileURLWithPath: path)
     try requireCapture(root.path.contains("/.tmp/") && !FileManager.default.fileExists(atPath: root.path), "UNIT_SCRATCH_REQUIRED")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -524,6 +578,8 @@ func mediaSelfTest(_ path: String) async throws {
         let response = URL(fileURLWithPath: args[1])
         do {
             switch args[0] {
+            case "--guard-self-test":
+                try guardSelfTest(); print("PROMO_GUARD_UNIT_PASS: exact menu-bar exemption; all other dialogs block")
             case "--self-test": try await mediaSelfTest(args[1])
             case "probe":
                 var facts = try displayFacts(); facts["pid"] = getpid()
@@ -536,7 +592,7 @@ func mediaSelfTest(_ path: String) async throws {
             }
         } catch {
             let code = (error as? CaptureFailure)?.code ?? "CAPTURE_OPERATION_FAILED"
-            if args[0] == "--self-test" { print(code); exit(2) }
+            if ["--self-test", "--guard-self-test"].contains(args[0]) { print(code); exit(2) }
             let target = ["record", "render"].contains(args[0]) ? response.deletingLastPathComponent().appendingPathComponent("failed.json") : response
             try? jsonFile(["outcome": "BLOCKED", "code": code, "pid": getpid()], target)
             exit(2)

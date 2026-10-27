@@ -146,3 +146,28 @@ resolve the named permission, and a subsequent explicit instruction can choose
 the next attempt. Review calibration text at 100%/2× and S7 for brand billboards.
 Moving CARLA cadence/quality, guard performance/coverage, small text and full
 fresh-session effects remain M1 qualification gates, not inherited unit passes.
+
+## Menu-bar guard correction and signing boundary
+
+The authorized 27 October guard diagnosis found one false positive: the system
+MenuBarAgent exposes an untitled, non-modal `AXWindow` with subrole `AXDialog`
+covering the menu-bar strip, even when its CG window is absent from the on-screen
+list. The accepted correction exempts only owner `MenuBarAgent`, bundle
+`com.apple.MenuBarAgent`, that exact role/subrole, an empty title, an explicitly
+false modal flag, and bounds equal to the main display's menu-bar strip. The
+strip is derived from the display and its normal screen work area; unavailable
+geometry grants no exemption. Child sheets are still inspected. Other dialogs,
+modal windows, alerts and consent wording retain their existing pause behavior.
+
+Development-Mac ARM64 compilation and the pure `--guard-self-test` pass the exact
+case and reject changed owner, bundle, role, subrole, title, modal state and
+geometry. All 128 qualification Python unit tests pass. These are unit checks;
+the new helper requires M1 signing and read-only permission/guard reconciliation
+before recording. The product candidate and Native UI Runner remain unchanged.
+
+The existing helper-install entry now supports `--prepare-signing`: it compiles
+on M1, prepares the exact operator `.command`, and stops without signing or
+launching the new helper. This avoids another SSH key-use attempt when operator
+signing is required. `--reconcile-signature` keeps its read-only signature and
+permission behavior. Its result now also blocks when Accessibility or the dialog
+guard is unavailable, instead of reporting ready from Screen Recording alone.
