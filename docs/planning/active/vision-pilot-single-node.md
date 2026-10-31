@@ -3,13 +3,16 @@
 
 # Single Node Vision Lab Implementation Plan
 
-- Status: Draft
-- Version: 0.2
+- Status: Authorized implementation — isolated M4 VM and compute pilot
+- Version: 0.4
 - Prepared: 2026-10-28
+- Updated: 2026-10-31
 - Owner: SDV Lab integration
 - Architecture proposal: [ADR 0019](../../architecture/decisions/0019-vision-pilot-single-node-lab.md)
-- Execution status: not started
-- Authorization: planning only; no build, Cloud, installation or publication action
+- Execution status: M4 camera characterization and isolated 4-vCPU/4-GiB VM proof complete;
+  initial real-model cost characterization complete, no full-pipeline fit or E2E acceptance
+- Authorization: implement the 2026-10-31 plan on the dedicated M4, preserving Main;
+  source/build/cache work stays on the development SSD. No implicit Main merge or public publication.
 
 ## Delivery outcome
 
@@ -39,7 +42,7 @@ entry is part of that journey.
 - Live camera/rendering/encoding characterization precedes AI implementation.
 - Native Vision page with frame-matched overlays; no AI vehicle actuation.
 - No new analytics Cloud backend, raw-video history or recording by default.
-- Sequential Lab operation on M1. A conflicting live owner blocks startup;
+- Sequential Lab operation on the dedicated M4. A conflicting live owner blocks startup;
   stopping it preserves its Test/data and uses its normal owner, never a PID kill.
 
 These starting defaults are reviewed and frozen at the relevant early gates.
@@ -106,14 +109,116 @@ retain upstream notices and produce an SBOM for the runtime closure.
 | Gate | Deliverable | Completion condition |
 | --- | --- | --- |
 | V0 | Isolated source, installation and Cloud scope | No Vision selector or mutable path can adopt the retained Brake/Tire instance |
-| V1 | Early live-camera feasibility on M1 | Actual RGB frames and measured rendering/readback/JPEG cost, with the retained workload unchanged |
+| V1 | Early live-camera feasibility on the dedicated target | Actual RGB frames and measured rendering/readback/JPEG cost; M1 findings retained, M4 is the current pilot target |
 | V2 | Architecture cascade and executable interfaces | Source/time/permission/compatibility contracts, calibrated input profile and negative fixtures are fixed |
 | V3 | Two headless applications and bounded packages | Deterministic unit/contract gates pass and both ARM64 package layouts are verified |
-| V4 | Real Aos deployment and replay characterization | Both services run under native Aos identity/quotas on M1 and meet the agreed measured envelope |
+| V4 | Real Aos deployment and replay characterization | Both services run under native Aos identity/quotas on M4 and meet the agreed measured envelope |
 | V5 | Full live camera, VM delivery and result return | The combined CARLA/host/VM/AI workload fits and produces correlated interpreted results |
 | V6 | Presenter and native Vision screens | Stable layout, honest states and semantic UI checks over real results |
 | V7 | Signed standalone Vision DMG | Isolated install/repair/update entry works without developer paths or overwriting Main |
 | V8 | Complete API and visible UI campaign | Exact candidate passes, independent SOTA works and retained Brake/Tire state is preserved |
+
+### Current execution packet: M4 VM and compute pilot
+
+This is the authorized first milestone, not a replacement for the complete
+delivery gates above. Run it on the M4 Pro (24 GiB), not the development Mac.
+Keep the existing `codex/vision-pilot-single-node` branch and preserve Main.
+
+1. **Design and source isolation:** freeze the fixed resource profile and its
+   lifecycle binding in ADR 0019 and an executable contract. Keep Main at
+   2 vCPU/2 GiB; Vision starts at 4 vCPU/4 GiB. No generic resource editor or
+   arbitrary QEMU arguments. Preserve existing requirements and IDs.
+2. **Local VM proof:** create a fresh Test-only VM from retained clean Factory
+   42 in internal-M4 `SDV-Vision-Lab-Data`. Reuse packaged native QEMU/HVF,
+   EFI and immutable Factory under their existing leases; do not copy current
+   journals, access keys or Cloud identities. Use loopback SSH 12022 and owned
+   private serial/QMP paths. Verify boot/resources, DNS/time, cgroups,
+   namespaces, SELinux and native container runtime, then normal stop/start.
+3. **Early real-model compute probe:** freeze upstream source, model hashes,
+   runtime/libraries, preprocessing and a bounded licensed image sequence.
+   Build the affected Linux ARM64 closure on the SSD-backed build worker.
+   Measure each model and their combined pipeline inside the Vision VM,
+   first FP32; INT8 requires output-tolerance validation. Random tensors or a
+   host-native run may support unit tests, not substitute for real guest proof.
+   An explicitly selected uncalibrated tensor-timing probe may first establish
+   library/model execution and rough cost using real recorded frames. It must
+   state that AutoDrive BEV is omitted, publish no interpreted output and make
+   no calibration, accuracy, five-Hz live-pipeline or native-Aos claim. It does
+   not close the calibrated replay or combined moving acceptance gate.
+   Preserve actual frame timestamps. An irregular but ordered bounded recording
+   may support this tensor-cost-only diagnostic; report its intervals and mark
+   temporal fusion unqualified. Never relabel it as a valid nominal-cadence
+   sequence or silently resample timestamps to pass a functional gate.
+4. **Combined load:** compare the same Vision VM with models idle, models
+   active and CARLA plus the live camera active on M4. Retain image/frame/time
+   metadata and bound all buffers. Report model rate, per-stage p50/p95/p99,
+   memory, swap growth, throttling and simulator/control responsiveness.
+   Do not infer GPU/Neural Engine availability or fit from average CPU.
+5. **Native integration:** only after the compute boundary is understood,
+   close V2 transport/permission/calibration contracts and implement separate
+   Perception/Assessment Aos packages, isolated Test-role Cloud provisioning,
+   real deployment and live result return. The earlier engineering closure
+   is not native Aos identity/quota/SOTA acceptance.
+6. **UI and delivery:** add matched-frame native results and the Vision
+   Presenter, then produce its separate DMG and full API/visible UI campaign.
+   No speculative CARLA/Factory rebuild or repeated installer packaging.
+
+Before switching variants, stop the retained Main runtime through its normal
+owner and verify release of its resources. Preserve its Test, overlay, data,
+certificates and installed candidate; do not stop shared Docker. A fresh local
+VM/compute probe needs no new Cloud Unit. Later provisioning uses the selected
+Production Cloud with a distinct Test-role Unit, never the retired M1 identity.
+
+All phases run through a named, resumable scenario with read-only preflight,
+recorded intent, fixed diagnostic stages, timings, result reconciliation and
+verified owned cleanup. Unknown effects block replay. Keep models, reusable
+libraries and VM disks separate from owned scratch. On failure preserve the
+exact VM/evidence; never delete it to retry manufacture.
+
+M4 baseline evidence: `m4-clean-install-20261030` /
+`m4-camera-baseline-02/report.html` in the private qualification store. At
+720p/FOV 50 and 0.1 simulated-second cadence, static phases delivered about
+20 world/10 camera FPS; moving JPEG delivered 17.82/8.91 FPS and camera-removed
+recovery about 20 world FPS. The separate 300-second visible review delivered
+17.78/8.89 FPS without stale controller samples. These are characterization,
+not an inference fit, full E2E or a chip-only speedup comparison. The local
+Test had no deployed VDP/Brake/Tire services, and GPU utilization was not
+reliably measured. Camera calibration and the final workload remain explicit.
+
+The proposed interactive goal remains at least five complete results per
+wall second and p95 capture-to-display age at most 500 ms. Freeze exact
+definitions and allowable simulator slowdown against the M4 baseline before
+qualification; do not silently change thresholds or source timing to pass.
+
+### Current pilot result
+
+The fixed VM booted, stopped and restarted on M4 with four guest CPUs and
+4,019,944 KiB total guest memory. Native OCI execution, namespace isolation,
+seccomp denial and enforcing SELinux were observed; Main identity was preserved.
+
+The pinned Linux ARM64 FP32 closure executed all three real models against
+60 recorded CARLA JPEGs. Three parallel single-thread sessions completed
+300 combined tensor cycles in 60.10 seconds: **4.99 cycles/s**, median 198.9 ms,
+p95 207.1 ms and process peak RSS about 1.11 GiB. The containing 90-second
+stationary live-camera phase delivered 19.99 world/10.00 camera FPS with no
+stale controller samples. Exact counters for only the active 60-second
+subwindow were not recovered and are not invented.
+
+These numbers do **not** establish the complete five-results/s target: BEV,
+calibration, per-frame input delivery/preprocessing, Assessment, native Aos
+quotas and interpreted UI output are outside this cost proof. The recording
+also contains real 50–150 ms pair intervals, not uniformly timed functional
+input. Budget headroom and calibrated temporal handling must close before
+claiming V4/V5 acceptance or investing in the final UI/DMG.
+
+Private receipts: `vision-vm-m4/guest-continuation-3/vm-result.json` and
+`vision-vm-m4/model-compute/compute-steady/reconciled-cost-result.json`.
+The original sustained scenario remains `NOT_COMPLETE` because its observer
+lacked the final close callback. The source fix is unit-tested; the separate
+reconciliation preserves the original record, retains completed model/camera
+measurements and verifies normal VM/source/listener/helper cleanup. It is not
+a relabeled successful full scenario. No CARLA/Factory rebuild, Cloud mutation,
+Main merge or public artifact publication was performed.
 
 Gates are execution checkpoints within one plan, not requests for permission
 after each routine step. Once implementation is authorized, proceed until
@@ -152,7 +257,7 @@ No existing Test is retired to prepare this variant.
 This is the first runtime work after minimal source/owner isolation. It does
 not wait for two AI packages, a new Cloud Unit, a ROS installation, a full
 Vision UI, a Factory rebuild or a new DMG. Use the retained standalone CARLA
-on M1 and a small owned camera probe; freeze its attachment/cleanup boundary
+on the dedicated M4 and a small owned camera probe; freeze its attachment/cleanup boundary
 and isolated unit tests before live execution. Keep the same reference
 controller, services and visible-window load in all comparison phases.
 Their identities, software and persistent data are not modified by the probe.
@@ -173,8 +278,13 @@ owner, then performs these modes over the same scene and driving workload:
 Start at 1280 by 720 and `sensor_tick=0.1`, using the proposed rigid mount/FOV.
 Use the same map, route/seed, traffic, weather, graphics, simulation/tick
 configuration and visible windows throughout; record any unavoidable change.
-The initial measurement budget is 15 seconds of warm-up plus 60 seconds of
-observation per mode: about five minutes of measurement in one script.
+The first characterization uses six phases: A, B with a native live preview,
+B without preview, C with the actual JPEG decoded in the native preview,
+C without preview, then A repeat. This validates visible image content before
+spending time on each isolated measurement. CARLA, Presenter and Driving Control remain
+visible. This separates capture/encoding from the operator's viewing cost.
+Each phase has 10 seconds of warm-up and 45 seconds of observation: 330 seconds
+in one script. A 600-second probe deadline includes setup and cleanup.
 Report startup and cleanup separately. Repeat only a classified invalid or
 borderline comparison, not an unconditional lengthy soak. Do not change
 physics, safety timeouts or the tick owner to get a pass.
@@ -189,7 +299,7 @@ stream server. A sensor failure is investigated in the retained build before
 proposing a targeted simulator delta; it is not grounds for speculative
 Unreal or Factory rebuilding.
 
-Measure the whole M1, not only guest CPU or nominal camera FPS:
+Measure the whole dedicated target, not only guest CPU or nominal camera FPS:
 
 - Simulation progress per wall second, tick/frame intervals and real delivered
   camera rate, including p95/p99 intervals, source gaps and capture-frame lag
@@ -201,6 +311,14 @@ Measure the whole M1, not only guest CPU or nominal camera FPS:
   same running VM/UI/background workload in every mode.
 - Raw-frame handoff, JPEG encode p50/p95/p99, encoded size/rate, dropped frames,
   bounded queue occupancy and control/UI responsiveness.
+
+The profiler records the normal controller's `fresh`/held/mode observations,
+including transient stale samples during capture. A stale read is a measured
+quality deficit, not a command authorization: the probe performs no actuation
+and never alters the product's freshness/safety decisions. Missing/replaced
+source owners, a changed source/ego binding or failed status reads still stop
+the probe. Separate the functional image/cleanup result from performance and
+control-availability findings; a functional PASS is not a healthy-performance claim.
 
 The RGB API produces four-byte BGRA pixels. The proposed 720p profile is
 3.69 MB/frame and 36.9 MB/s at ten frames per wall second, before copies;
@@ -223,12 +341,146 @@ or model throughput. Even loopback delivery shares host resources.
 
 Exit evidence: one comparison report with actual host/build/profile, real-frame
 samples, phase timings, counters and verified cleanup. The probe must have
-responsive controls, advancing valid images and no growing queue/memory leak;
-freeze quantitative regression tolerances before its run. Use the results to
+responsive controls, advancing valid images and bounded queues. For this first
+characterization the functional gates are at least ten ordered camera frames
+per measured capture phase, nonuniform visible image samples, unchanged world
+settings and removal of only the owned sensor. No quantitative performance
+acceptance threshold is claimed; measured responsiveness, memory and timing
+must be reviewed to freeze those tolerances before later qualification. Use the results to
 select the capture/JPEG profile and remaining CPU/memory budget before V2/V3.
 Do not equate the remaining budget with proof that three models will fit.
 Any lower rate/resolution or changed optical geometry is an explicit profile
 decision with corresponding calibration/model validation, not a silent retry.
+
+### First M1 characterization, 2026-10-29
+
+The retained installed Factory 42 candidate was used without CARLA/Factory
+rebuild, new Unit or Test replacement. The measured forward RGB sensor had
+1280 by 720 pixels, FOV 50, `sensor_tick=0.1`; post-processing and the camera's
+`use_ray_tracing` attribute retained their actual default `true` values. JPEG
+quality was 85. The complete successful scenario took 539.6 seconds; its six
+10+45-second camera phases took 331.7 seconds, excluding bootstrap/collection.
+Earlier preparation/harness failures are separate from this successful duration.
+
+| Phase | World frames/wall second | Camera frames/wall second | Stale controller samples / 45 |
+| --- | ---: | ---: | ---: |
+| A baseline | 6.80 | — | 0 |
+| B RGB with preview | 3.91 | 1.96 | 13 |
+| B RGB without preview | 4.09 | 2.04 | 18 |
+| C JPEG with preview | 4.58 | 2.29 | 14 |
+| C JPEG without preview | 5.29 | 2.64 | 9 |
+| A recovery | 7.09 | — | 0 |
+
+The capture queues remained bounded at one slot without raw-queue replacements.
+JPEG encoding p95 was 13.3–14.0 ms; typical frames were about 255–289 kB and
+measured compressed payload rate 5.3–5.4 Mbit/s. Capture interval p95 was
+453–607 ms. Whole-host average CPU was approximately 39–44%; available memory
+fell to about 3.2 GiB. Swap was already about 4.1 GiB and did not grow during
+this run. GPU utilization was not measured.
+
+Autopilot mode stayed selected in all sampled phases, but the car was stationary
+throughout the RGB-without-preview measurement. The continuous route and traffic
+therefore do not provide identical-scene replay: do not interpret the table as
+an exact isolated percentage cost for JPEG or preview. The substantial capture
+slowdown and recovery are observed findings, not proof of a particular GPU or
+CPU bottleneck. The first JPEG-stage saved still was a raw transition companion;
+actual JPEG preview was independently observed by 103 successful frame decodes.
+The sample selector and timely progress forwarding were corrected offline after
+this run; those two harness corrections have unit evidence, not a second live run.
+
+Functional frame acquisition/preview, ordered metadata, unchanged world settings,
+owned-sensor removal and normal runtime shutdown passed. Test/data and shared
+Docker were preserved. This does **not** establish smooth video, healthy
+control freshness under camera load, AI inference capacity, VM image delivery
+or a full Vision Lab E2E result.
+
+Before freezing V2, investigate the retained rendering/capture settings with a
+separately declared comparison profile, including the camera's ray-tracing and
+post-processing defaults. Resolve the required wall-clock frame rate and
+control-availability budget from that evidence. Do not rebuild CARLA/Factory,
+lower resolution/FOV, change physics or weaken freshness merely to obtain PASS.
+
+### M1 optimization comparison, 2026-10-29
+
+One automatic `vision_campaign.py --profile optimize` run completed in 573.4
+seconds including startup, measurements and verified shutdown. Static and motion
+probes took 246.1 and 111.1 seconds respectively, including bootstrap. It reused
+the installed candidate, retained Test and isolated probe dependencies; no
+CARLA/Factory rebuild, package change, provisioning or publication occurred.
+The predeclared [comparison protocol](#bounded-m1-camera-optimization-characterization)
+used the normal return-to-road and native Autopilot actions, not probe actuation.
+
+| Stationary profile | World frames/wall second | Camera frames/wall second | Camera interval p95, ms |
+| --- | ---: | ---: | ---: |
+| No added camera | 8.68 | — | — |
+| Reference 1280x720 | 6.52 | 3.28 | 358 |
+| Camera ray-tracing flag off, 1280x720 | 6.92 | 3.44 | 335 |
+| Post-processing and ray-tracing flag off, 1280x720 | 7.68 | 3.84 | 301 |
+| Same reduced effects, 960x540 | 7.96 | 3.96 | 297 |
+| Same reduced effects, 640x360 | 8.04 | 4.00 | 294 |
+| Reference 1280x720 repeated | 6.84 | 3.44 | 339 |
+| Camera removed | 9.28 | — | — |
+
+This was the same stationary ego/view, but not a deterministic town/thermal
+replay. The reference repeat drifted about 5%; the ray-tracing flag result lies
+within that range and does not prove a ray-tracing optimization. At 720p the
+reduced-effects result was about 12–17% above the two references, but disabling
+post-processing also disables lighting/tonemapping features. Actual saved JPEGs
+show significantly darker roads and lost dark-object detail. Do not accept that
+image-domain change as a free optimization for the Vision models.
+
+In the continuous Autopilot follow-up, no-camera world rate was 8.83 frames/s
+over 69.7 m. Reference 720p delivered 1.97 camera frames/s (world 4.00; 31.1 m,
+30/30 moving samples). Reduced-effects 720p delivered 2.03 frames/s (world 4.07;
+17.7 m, 19/30 moving samples). Different traffic/views and a stop prevent an
+isolated percentage comparison. There is no demonstrated useful moving gain;
+camera interval p95 remained 549–565 ms. The normal freshness observer reported
+17/30 and 11/30 stale samples; enforcement was not weakened.
+
+JPEG encoding p95 was 12.6–14.9 ms in motion, versus roughly half-second capture
+intervals. Raw queues stayed at one slot with no replacements. Whole-host CPU
+averaged about 38–43%; minimum available memory during moving reference was
+3.09 GiB. Existing swap did not grow. CPU average is not proof of GPU saturation
+or remaining model capacity. Driver utilization counters were not validated;
+GPU load remains NOT_MEASURED. Renderer logs contain three 500 ms GPU-wait
+messages, which support investigating rendering but do not isolate its cause.
+
+The installed host manifest derives from the retained host manifest
+`f6ae4b1222e55a0d15501176ca0ab91aaa29ce011817419c1e6b3443c5dacff2`,
+bound by the CARLA dependency lock to source
+`eb09b82464076596ee47e42b3f5f9b48f9ff5b30` / Unreal
+`9b705d6d2db5b769ab34edb04f3ca2bb8b960014`. Its Low selector deliberately keeps
+GI quality 2 (software Lumen), AA/texture/view/shading quality 3 and TAA history
+screen percentage 200. That last setting enlarges history buffers; it is not a
+claim that the main render resolution doubles. Low already disables dynamic
+shadows, foliage/grass and motion blur. The visible launch was 900x398, and the
+app declares `NSHighResolutionCapable=false`; a speculative Retina-resolution
+fix is not justified by this evidence. Current upstream CARLA documentation
+describes a different Low implementation: do not apply its table to this pin.
+
+The next optimization packet should introduce and measure a distinct M1 render
+profile, preserving the existing profile for rollback: first remove excess TAA
+history cost, then compare cheaper diffuse lighting with readable ambient fill
+against software Lumen. Measure the visible viewport plus camera together,
+check actual applied values, image content/exposure, motion/control freshness,
+memory and recovery. Do not merely turn all post-processing off, hide CARLA,
+change physics/timeouts, reduce scene contents or assume a new GPU API provides
+hardware acceleration. Any simulator rebuild remains a separate authorized
+step. Keep 720p/FOV/cadence until the model/calibration trade-off is explicitly
+reviewed; lowering pixel count alone gave little improvement in this sweep.
+
+Sources: [CARLA rendering options](https://carla-ue5.readthedocs.io/en/latest/core_rendering/),
+[Epic macOS requirements, UE 5.5](https://dev.epicgames.com/documentation/en-us/unreal-engine/macos-development-requirements-for-unreal-engine?application_version=5.5),
+and the retained source pin above. The upstream docs are explanatory context,
+not evidence of this binary's effective settings.
+
+Both probes passed functional frame/content/ownership gates, removed their
+sensors and preserved world settings. Normal shutdown independently confirmed
+no owned simulator/VM/native-runner processes or runtime listeners, detached
+the scenario media and preserved Test/data and shared Docker. This is completed
+characterization, **not** smooth-video or Vision-performance qualification.
+Compact JSON measurements, JPEGs and executed-source snapshots are retained
+under the private `vision-camera-20261029` / `optimize-01` evidence root.
 
 ## V2 Freeze interfaces and update the design chain
 
@@ -344,7 +596,7 @@ into rootfs, fixtures, argv or logs.
 Exit evidence: deterministic unit/contract tests with isolated doubles, verified
 ARM64 package manifests, SBOM/notices, and negative tests for wrong model,
 precision, schema, path/link escape, malformed result and actuation attempts.
-Real model execution and real platform integration belong to M1, not a new
+Real model execution and real platform integration belong to M4, not a new
 live experiment on the development Mac.
 
 ## V4 Deploy on the Vision VM and characterize replay
@@ -383,11 +635,11 @@ reference workload before V5/V8. An initial 180-second steady-state sample is
 bounded characterization, not a long-soak or safety claim.
 
 Exit evidence: two real Aos instances, resource/output records, measured VM fit
-and a frozen performance profile. If the M1 budget does not fit, report the
+and a frozen performance profile. If the M4 budget does not fit, report the
 measured choice between profile tuning and another compute target before
 investing in final UI/DMG work. Do not quietly move live testing to the work Mac.
 
-## V5 Connect the complete live pipeline on the same M1
+## V5 Connect the complete live pipeline on the same M4
 
 In Gateway, attach one owned RGB sensor to the existing selected ego actor.
 Preserve tick ownership and manual/Autopilot/Safe Stop behavior. Camera callbacks,
@@ -420,7 +672,7 @@ vehicle motion. Repeat the performance measurement with CARLA rendering active.
 
 Before UI/DMG work, complete the camera-to-VM/decode measurement (mode D) and
 the fully loaded mode E: CARLA/rendering, capture, encoding, VM, Perception,
-Assessment and return transport all running on the same M1. Compare against
+Assessment and return transport all running on the same M4. Compare against
 V1, including host memory pressure/swap, VM throttling, scene progress,
 freshness, drop/queue counters and control response. Record separate stage
 costs as well as total age; a fast encoder or replay does not imply a fast
@@ -459,7 +711,7 @@ implementation, not after recording coordinate-based test clicks. Reuse the
 existing native runner only after its exact target/bundle allowlist is reviewed;
 do not grant it general desktop-control authority.
 
-Exit evidence: state/geometry fixtures, real API-to-UI correlation on M1,
+Exit evidence: state/geometry fixtures, real API-to-UI correlation on M4,
 matched-frame screenshots, no moving/resizing controls across transitions,
 and readable source/time/model provenance without duplicated diagnostic clutter.
 Repeat the loaded V5 measurement with the Vision page visible, including
@@ -492,16 +744,16 @@ preview filename and a separate release descriptor. The current public option
 A and rc.4 media are not replaced or relabeled. Public upload/promotion is a
 later explicitly scoped action, not the last automatic step of a test build.
 
-Exit evidence: exact candidate available on M1, normal signed Setup installation,
+Exit evidence: exact candidate available on M4, normal signed Setup installation,
 successful Vision first launch with no development fallback, and unchanged
 retained Main installation records. Verify large bytes at creation and consumer
 boundaries, not repeated download/hash loops.
 
 ## V8 Run one complete API and visible UI campaign
 
-Add one scenario entry using the existing qualification infrastructure. A
-proposed name is `scripts/qualification/vision_campaign.py`; it does not exist
-yet. Its private selection binds candidate, M1, selected Cloud domain/owners,
+Extend `scripts/qualification/vision_campaign.py` using the existing qualification
+infrastructure. Its camera and optimization profiles exist; the full Vision
+profile below is not implemented. Its private selection binds candidate, M4, selected Cloud domain/owners,
 Vision Test, preserved Main scope, fixture/camera profile and evidence root.
 
 The scenario owns preflight, preparation, ordered operations, independent
@@ -528,7 +780,7 @@ only the complete installed profile counts as the final campaign.
 | Shutdown and preservation | Owned processes/listeners stop; both Tests/data and shared infrastructure remain |
 
 API verification precedes the complete visible UI journey. Show Presenter,
-CARLA and Driving Control on M1. Use semantic actions and verify independent
+CARLA and Driving Control on M4. Use semantic actions and verify independent
 effects; screenshots alone do not prove delivery, and an API pass is not a UI
 pass. Validate service publication on the appropriate platform/service surface,
 not only on the page where the action was requested.
@@ -549,10 +801,35 @@ through their owners, and verify exit. Do not retire either Test, delete review
 data, stop Docker Engine or auto-restart the Brake/Tire demo. Preserve the
 installed Vision candidate and compact evidence for the requested human review.
 
+## Bounded M1 camera optimization characterization
+
+Reuse the installed Brake/Tire candidate and its retained Test for V1 only;
+do not rebuild CARLA/Factory or install a modified runtime. Run one owned
+`vision_campaign.py --profile optimize` scenario. Keep the existing Low quality,
+visible simulator, selected ego, physics, 0.1 s simulation camera cadence,
+50-degree FOV, JPEG quality 85 and unchanged freshness enforcement.
+
+First hold the car stationary through the normal return-to-road action. Measure
+25 wall-clock seconds per profile after five seconds of warm-up: no-camera
+baseline, 1280x720 reference, explicit camera ray tracing off, post-processing
+and ray tracing off, exploratory 960x540 and 640x360, repeated 720p reference,
+and no-camera recovery. Every camera profile has the same visible JPEG preview.
+The lower resolutions are diagnostic alternatives, not an accepted change to
+Vision calibration. Confirm actual sensor attributes, advancing frames, camera
+content, bounded queues, resource usage and unchanged world settings.
+
+Then use the approved native Autopilot action and compare no camera, reference
+720p and reduced-post-processing 720p while moving (30 seconds each plus five
+seconds of warm-up). This is a continuous route, not identical-scene replay;
+report motion, frame age/freshness and scene/thermal drift explicitly. The
+scenario removes only its own camera and closes its owned runtime at the end,
+preserving Test/data, installed artifacts, shared Docker and credentials.
+Do not label unvalidated macOS driver utilization counters as measured GPU load.
+
 ## Definition of completion
 
 The implementation is complete when the accepted contract and source gates,
-M1 compute/live-camera proof, standalone signed candidate, full API/visible UI
+M4 compute/live-camera proof, standalone signed candidate, full API/visible UI
 campaign, independent SOTA cases and Main-preservation checks all pass for the
 same declared candidate. Readiness is not inferred from a green process alone.
 

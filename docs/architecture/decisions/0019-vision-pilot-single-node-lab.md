@@ -3,13 +3,14 @@
 
 # ADR 0019: A Separate Single Node Vision Lab
 
-- Status: Proposed
-- Version: 0.3
+- Status: Accepted for the isolated M4 VM and compute pilot; downstream interfaces remain subject to V2 closure
+- Version: 0.4
 - Prepared: 2026-10-28
+- Updated: 2026-10-31
 - Owner: SDV Lab System Architecture
-- Change class: C if accepted
+- Change class: C; bounded VM pilot accepted, downstream Vision contract closure remains required
 - Direction selected: independent Brake/Tire and Vision single-node tracks
-- Scope: architecture and implementation planning; no runtime or publication authorization
+- Scope: isolated VM implementation and bounded compute characterization authorized on 2026-10-31; no implicit Main merge, public release or unrelated Cloud mutation
 - Architecture input: [High-Level Architecture 1.8](../high-level-architecture.md)
 - Implementation plan: [Vision Lab delivery plan](../../planning/active/vision-pilot-single-node.md)
 
@@ -140,18 +141,57 @@ the host or Factory. A later ROS adapter must identify its concrete benefit,
 runtime/package ownership, distribution, DDS/QoS and resource costs; it is not
 an implied prerequisite of deploying an Aos service or running these models.
 
-The dedicated M1 remains the installed/live acceptance target. On its 16-GiB
-memory budget, actual CARLA plus VM plus host use determines fit. Only one Lab
-variant runs at a time. Source/build/cache work uses the development SSD;
-M1 installation/runtime uses its internal disk. No live test moves silently
-to the development Mac.
+The dedicated M4 Pro replaces M1 as the installed/live Vision pilot target.
+Its measured configuration is 12 CPU cores, 16 GPU cores and 24 GiB RAM.
+Actual CARLA plus VM plus host use determines fit; nominal host capacity is
+not a model-throughput guarantee. Only one Lab variant runs at a time.
+Source/build/cache work uses the development SSD; M4 installation/runtime uses
+its internal disk. No live test moves to the development Mac.
 
 Characterize the live camera before implementing the AI services or building
 a Vision DMG. Compare the same running workload with no added camera, RGB
 capture and JPEG encoding. This separates the camera's rendering/readback and
 host CPU/memory cost from inference. Later measure VM delivery/decode, both AI
-services and the visible UI together on that same M1. Replay alone cannot
+services and the visible UI together on that same M4. Replay alone cannot
 establish whether the combined system fits.
+
+### Authorized first implementation boundary
+
+The first milestone is an isolated Vision VM plus measured execution of the
+real models, including a combined camera/compute measurement. It is not a new
+DMG, a completed two-service Aos deployment or a full E2E claim.
+
+- Reuse immutable clean Factory 42 and packaged QEMU/HVF. Give the Vision VM
+  a new local identity and writable overlay; never clone provisioned keys.
+- Keep Main's profile `aos-main-qemuarm64-v1` at 2 vCPU/2048 MiB. The fixed
+  engineering profile `aos-vision-main-qemuarm64-v1` uses 4 vCPU/4096 MiB,
+  Test role only, loopback SSH port 12022 and its own serial/QMP files.
+- Record the selected resource profile in the existing lifecycle journal at
+  creation. Reject another profile when a journal already exists; no in-place
+  upgrade, silent CPU/RAM override, parallel lifecycle or second state database.
+- [D4-029](../../requirements/d4-decision-register.md#d4-029-vision-vm-pilot)
+  allocates this local-only resource profile; its executable definition is
+  [Vision VM v1](../../../contracts/vision-vm/vision-vm-profile.v1.json).
+- Pilot state lives in the separate internal-M4 `SDV-Vision-Lab-Data` instance.
+  It may reuse immutable installed runtime/Factory inputs under their existing
+  leases. An explicitly pinned engineering adapter is not an activated Vision
+  product or permission to modify the installed Main package.
+- Stop the retained Main runtime through its normal owner before the Vision
+  pilot; preserve its Test, overlay, credentials, package and data. Shared Docker
+  Engine is not stopped or relocated.
+- Verify boot, actual guest resources, native container facilities, security,
+  graceful stop/restart and Main preservation in one named scenario. Do not
+  register a Cloud Unit merely to boot or benchmark a local VM.
+- Run a bounded diagnostic model closure in the guest before final packaging.
+  Measure models individually and together with real preprocessing and a
+  bounded image sequence; random-input timings alone are not functional proof.
+  Such diagnostics do not satisfy native Aos identity/quota/SOTA acceptance.
+- Resource/camera calibration, authenticated image/result transport, complete
+  service contracts and the affected design cascade must close before the
+  downstream product integration. Keep motion access denied independently.
+
+Plan version 0.4 allocates this boundary to V0/V2 and an early compute
+probe; it preserves the V3–V8 obligations rather than claiming them from a spike.
 
 ## Image and result semantics
 
@@ -219,9 +259,10 @@ the proposed initial compromise.
 
 The [implementation plan](../../planning/active/vision-pilot-single-node.md)
 defines ordered deliverables, interface decisions, metrics, failure cases and
-candidate-bound API/UI acceptance. Current phase status is planning only.
+candidate-bound API/UI acceptance. Camera characterization is complete;
+isolated VM/compute implementation is authorized, not yet accepted as complete.
 
-Before source implementation, close the selected-source camera permission,
+Before downstream Vision product implementation, close the selected-source camera permission,
 native IPC/resource placement, service compatibility and standalone installer
 contracts. Apply the affected HLA, Scenario, Flows, requirements, component and
 D4/interface updates on the Vision branch, preserving IDs and unrelated
