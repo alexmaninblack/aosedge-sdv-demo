@@ -4,7 +4,7 @@
 # Native Driving Control — Health and Vision Compositions
 
 - Status: Operator-approved implementation packet, 2026-11-02
-- Version: 0.2
+- Version: 0.3
 - Parent: [Native Vision services](vision-services-native-delivery.md)
 - Scope: the retained M4 Vision VM and host application; SSD builds only
 
@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.8 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.9 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -103,6 +103,25 @@ An unrelated open native audit gate remains explicitly open; a visual review
 does not turn it into a qualified full-E2E result.
 
 ## Review lifetime
+
+### Presenter page startup and recovery
+
+Serve and verify the read-only Vision page before Source start can restore its
+saved native windows. The existing client-state response keeps exactly
+`buildId`, `sessionId` and `canReload`. Only the closed mutation-free Vision
+server supplies a process-scoped public UI generation (`ui_` plus 32 hex digits)
+and `canReload=true`; this is neither a credential nor a VM/Cloud identity.
+Main/native protected-operation guards and generic preview behavior stay
+unchanged. Recovery still loads only the fixed local entry and never replays
+an operation. Full Cloud/VM identifiers remain server-side.
+
+Native page acceptance must inspect the real WKWebView's visible headings,
+tabs and current status, not only HTTP responses, window geometry or Driving
+Control. Exercise an unavailable page server followed by recovery while the
+same Source, CARLA, Driving Control and VM continue; restore the normal layout
+through WorkspaceService only. A missing/blank document cannot pass this gate.
+
+### Operator-controlled review
 
 An automated campaign still cleans up its owned processes. An explicitly
 requested human review is different: end timed driving in physical Safe Stop,

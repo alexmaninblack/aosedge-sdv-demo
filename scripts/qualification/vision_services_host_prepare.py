@@ -32,14 +32,14 @@ def run(args,**kwargs):return subprocess.run(args,check=True,capture_output=True
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--name',choices=('host-candidate-01','host-candidate-02','host-candidate-03','host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09'),default='host-candidate-01');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--name',choices=('host-candidate-01','host-candidate-02','host-candidate-03','host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10'),default='host-candidate-01');p.add_argument('--reuse-native-ui',type=Path);a=p.parse_args()
     from vision_vm_campaign import configuration
     c=configuration(a.config);records=Path(c['records']);output=BUILD/a.name
     require(not output.exists(),'VISION_HOST_INPUT_EXISTS_RECONCILE')
     cpu=json.loads((records/'vision-services-cpu-04/result.json').read_bytes())
     require(cpu['outcome']=='PASS_NATIVE_QUOTA_MAPPING_AND_STOCK_RESTORATION' and all(cpu['cleanup'].values()),'VISION_HOST_CPU_PROOF_REQUIRED')
-    display=a.name in ('host-candidate-07','host-candidate-08','host-candidate-09')
-    successor=a.name in ('host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09')
+    display=a.name in ('host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10')
+    successor=a.name in ('host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10')
     packages=json.loads((BUILD/('signed-04' if successor else 'signed-03')/'result.json').read_bytes())
     require(packages['outcome']==('PASS_TWO_INDEPENDENT_OFFICIAL_VISION_SUCCESSOR_SIGNATURES' if successor else 'PASS_TWO_INDEPENDENT_OFFICIAL_VISION_SIGNATURES')
         and packages['scratchRemoved'],'VISION_HOST_SIGNED_SERVICE_INPUT_REQUIRED')
@@ -59,13 +59,33 @@ def main():
     with directory(BUILD) as scratch:
         stage=scratch/'candidate';native=stage/'native';(native/'lib').mkdir(parents=True)
         if display:
-            from vision_driving_build import build
-            receipt=build(GATEWAY,scratch/'vision-ui')
-            shutil.copytree(scratch/'vision-ui/DrivingControlVision.app',native/'DrivingControlVision.app')
+            if a.reuse_native_ui is not None:
+                old=a.reuse_native_ui
+                require(old.is_absolute() and old.parent==BUILD and old.name=='host-candidate-09' and not old.is_symlink(),'VISION_UI_REUSE_SCOPE_INVALID')
+                previous=json.loads((old/'manifest.json').read_bytes());proof=json.loads((old/'result.json').read_bytes())
+                receipt=json.loads((old/'native-ui-build.json').read_bytes())
+                require(previous['source']['gateway']==sources['gateway'] and proof['nativeDisplayUnitsPassed'] is True
+                    and digest(old/'manifest.json')==json.loads((old/'context.json').read_bytes())['candidateManifestSha256']
+                    and previous['nativeUiReceiptSha256']==digest(old/'native-ui-build.json')
+                    and receipt['outcome']=='COMPILED_NOT_SIGNED_OR_LIVE_QUALIFIED'
+                    and all(digest(Path(path))==pin for path,pin in receipt['inputHashes'].items()),'VISION_UI_REUSE_SOURCE_CHANGED')
+                prefix='native/DrivingControlVision.app/'
+                app=old/'native/DrivingControlVision.app'
+                require(app.is_dir() and not any(path.is_symlink() for path in (app,*app.rglob('*'))),'VISION_UI_REUSE_LINK_FORBIDDEN')
+                require({p.relative_to(old).as_posix() for p in app.rglob('*') if p.is_file()}=={name for name in previous['files'] if name.startswith(prefix)},
+                    'VISION_UI_REUSE_INVENTORY_CHANGED')
+                for name,row in previous['files'].items():
+                    if not name.startswith(prefix):continue
+                    path=old/name;require(path.is_file() and not path.is_symlink() and path.stat().st_size==row['bytes'] and digest(path)==row['sha256'],'VISION_UI_REUSE_BYTES_CHANGED')
+                require(digest(old/(prefix+'Contents/MacOS/VisionDrivingControl'))==receipt['binarySha256'],'VISION_UI_REUSE_BINARY_CHANGED')
+                shutil.copytree(old/'native/DrivingControlVision.app',native/'DrivingControlVision.app')
+            else:
+                from vision_driving_build import build
+                receipt=build(GATEWAY,scratch/'vision-ui')
+                shutil.copytree(scratch/'vision-ui/DrivingControlVision.app',native/'DrivingControlVision.app')
+                with directory(ROOT,root=Path('/Volumes/SDV-Dev/.s501/.tmp')) as units:
+                    run([sys.executable,'-B','-m','unittest','discover','-s','tests','-p','native_*_test.py'],cwd=GATEWAY,env=dict(os.environ,TMPDIR=str(units)))
             (stage/'native-ui-build.json').write_text(json.dumps(receipt,indent=2)+'\n')
-            with directory(ROOT,root=Path('/Volumes/SDV-Dev/.s501/.tmp')) as units:
-                # Assertions must remain enabled in the native packet harness.
-                run([sys.executable,'-B','-m','unittest','discover','-s','tests','-p','native_*_test.py'],cwd=GATEWAY,env=dict(os.environ,TMPDIR=str(units)))
         binary=native/'carla-ego-runtime';shutil.copyfile(BUILD/'gateway-live/carla-ego-runtime',binary);binary.chmod(0o755)
         for name in ('libssl.3.dylib','libcrypto.3.dylib'):
             shutil.copyfile(Path('/opt/homebrew/opt/openssl@3/lib')/name,native/'lib'/name)
@@ -88,6 +108,7 @@ def main():
             contractSha256=digest(ROOT/'contracts/vision-vm/services.v1.json'),allocationSha256=digest(ROOT/'contracts/vision-vm/services-allocation.v1.json'))
         if display:
             manifest.update(nativeDisplayContractSha256=digest(ROOT/'contracts/vision-vm/native-display.v1.json'),nativeUiReceiptSha256=digest(stage/'native-ui-build.json'))
+            if a.reuse_native_ui is not None:manifest['nativeUiReusedFrom']=dict(candidateManifestSha256=digest(a.reuse_native_ui/'manifest.json'),gatewayRevision=sources['gateway'])
         (stage/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
         (stage/'context.json').write_text(json.dumps(dict(candidateManifestSha256=digest(stage/'manifest.json')),indent=2)+'\n')
         result=dict(outcome='PASS_VISION_SERVICES_HOST_SOURCE_PREREQUISITES',gatewayUnitTestsPassed=len(names),cpuProofRestored=True,

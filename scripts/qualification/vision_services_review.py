@@ -160,6 +160,19 @@ def worker(path):
         with runtime_paths.installed_session(native):
             env=EnvironmentService(catalog=v.SignedVisionCatalog(bootstrap),vm_profile=v.VM_PROFILE);vm=VMService(env)
             app=DemoOrchestrator(environment_service=env,vm_service=vm)
+            # Source start restores the saved native workspace itself. Serve
+            # the page first, not after simulator/model readiness.
+            server=presenter.make_server(vision_presenter.assets(root/'assets'),address=('127.0.0.1',18080),
+                reader=vision_presenter.VisionReader(app.source_service),vision_only=True)
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            import urllib.request
+            def page_ready():
+                with urllib.request.urlopen('http://127.0.0.1:18080/',timeout=3) as response:
+                    h.require(response.status==200 and b'Vision Pilot' in response.read(65536),'REVIEW_PAGE_NOT_READY')
+                with urllib.request.urlopen('http://127.0.0.1:18080/api/presenter/client-state',timeout=3) as response:
+                    client=json.load(response);h.require(client.get('canReload') is True and isinstance(client.get('sessionId'),str),'REVIEW_PAGE_RECOVERY_NOT_READY')
+                return dict(pageServed=True,readOnlyRecoveryReady=True)
+            stage('presenter-page-ready-before-native-windows',page_ready)
             stage('same-vision-vm-start',lambda:vm.execute('start','test',timeout=150))
             source_attempted=True
             stage('visible-carla-and-driving-control-start',lambda:app.source_service.simulation('start',target='test'))
@@ -170,9 +183,6 @@ def worker(path):
                 view=app.source_service.observe(guest=False,timeout=5).get('vision') or {}
                 if view.get('state')=='AVAILABLE' and view.get('reference'):break
                 h.require(time.monotonic()<until,'REVIEW_NATIVE_RESULT_NOT_AVAILABLE');time.sleep(.2)
-            server=presenter.make_server(vision_presenter.assets(root/'assets'),address=('127.0.0.1',18080),
-                reader=vision_presenter.VisionReader(app.source_service),vision_only=True)
-            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
             workspace=WorkspaceService(env,app.source_service.driver)
             layout=stage('shared-native-presenter-workspace-restore',lambda:workspace.execute('restore'))
             # Reuse the normal bounded recovery when Dock registration changes
@@ -183,6 +193,33 @@ def worker(path):
             h.atomic(root/'workspace.json',layout)
             h.require(layout['state']=='PLACED_AWAITING_VISUAL_REVIEW' and not layout['problems']
                 and layout['zOrder']['state']=='VERIFIED','REVIEW_SHARED_PRESENTER_WORKSPACE_INCOMPLETE')
+            from vision_presenter_page import prove as page_proof,inspect as page_inspect,contains as page_contains,PLATFORM
+            stage('native-presenter-visible-page-and-tabs',lambda:page_proof(workspace,root))
+            if c.get('pageRecoveryProof'):
+                before=(native/JOURNAL).read_bytes();source=json.loads(before)['source']
+                owners={key:app.source_service.driver.live_process(source[key]) for key in ('runnerCommand','simulatorCommand')}
+                h.require(all(owners.values()),'REVIEW_PAGE_RECOVERY_SOURCE_OWNERS_REQUIRED')
+                page_ready()
+                with urllib.request.urlopen('http://127.0.0.1:18080/api/presenter/client-state',timeout=3) as response:old_client=json.load(response)
+                # Exercise the original first-load failure, not a parallel
+                # browser. Only the normal Presenter and read-only server stop.
+                stage('page-recovery-presenter-close',lambda:workspace.execute('close'))
+                server.shutdown();thread.join(timeout=5);server.server_close()
+                h.require(not thread.is_alive(),'REVIEW_PAGE_SERVER_STOP_UNCONFIRMED')
+                stage('page-recovery-native-window-before-server',lambda:workspace.execute('restore'))
+                pid=workspace.configuration()['placement']['hostPid'];blank=page_inspect(pid)
+                h.require(not page_contains(blank,PLATFORM,('Overview',)),'REVIEW_PAGE_FAILURE_NOT_EXERCISED')
+                h.atomic(root/'page-initial-load-failure.json',dict(emptyNativeDocument=True,serverWasUnavailable=True,sourceRestarted=False))
+                server=presenter.make_server(root/'assets',address=('127.0.0.1',18080),reader=vision_presenter.VisionReader(app.source_service),vision_only=True)
+                thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+                stage('page-recovery-read-only-server-ready',page_ready)
+                with urllib.request.urlopen('http://127.0.0.1:18080/api/presenter/client-state',timeout=3) as response:new_client=json.load(response)
+                h.require(old_client['sessionId']!=new_client['sessionId'],'REVIEW_UI_GENERATION_NOT_ADVANCED')
+                restored=stage('page-recovery-native-content-and-tabs',lambda:page_proof(workspace,root,'recovered-native-page'))
+                h.require((native/JOURNAL).read_bytes()==before and all(app.source_service.driver.live_process(source[key])==pid for key,pid in owners.items()),
+                    'REVIEW_PAGE_RECOVERY_CHANGED_LIVE_SOURCE')
+                h.atomic(root/'page-recovery-proof.json',dict(outcome='PASS_NATIVE_FIRST_LOAD_FAILURE_AND_READ_ONLY_RECOVERY',
+                    nativeContentAndTabsVerified=True,sourceJournalUnchanged=True,carlaAndControlPidsUnchanged=True,vmRecreated=False,modelsRedeployed=False))
             if c.get('nativeDisplayPacket'):
                 proof=stage('real-matched-native-camera-and-window-proof',lambda:native_display_proof(app,native,root))
                 if proof['nativeWindowIdentityVerified']:stage('visible-native-autopilot-and-safe-stop',lambda:native_visible_drive(app,native,root))
@@ -225,18 +262,21 @@ def main():
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
     if a.case_number>1:
         previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
-        h.require(a.native_display and previous['outcome']=='NOT_COMPLETE' and previous.get('code')=='REVIEW_NATIVE_AX_NOT_CONFIRMED'
-            and all(previous['cleanup'].values()),'REVIEW_PREVIOUS_FAILURE_NOT_RECONCILED')
+        h.require(a.native_display and all(previous['cleanup'].values()) and (
+            previous['outcome']=='NOT_COMPLETE' and previous.get('code')=='REVIEW_NATIVE_AX_NOT_CONFIRMED'
+            or a.case_number==3 and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED' and previous['endedBy']=='operator'),
+            'REVIEW_PREVIOUS_FAILURE_NOT_RECONCILED')
     h.require(not records.exists(),'REVIEW_CASE_EXISTS_RECONCILE');records.mkdir(mode=0o700)
     here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
+    files.append(here/'vision_presenter_page.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-09' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
         h.require(camera['outcome']=='PASS_SAME_VISION_NATIVE_CAMERA_013_UPDATE' and camera['dataPreserved']
             and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
-        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt))
+        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number==3)
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
