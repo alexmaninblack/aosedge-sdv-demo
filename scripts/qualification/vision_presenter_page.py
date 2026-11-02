@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Real native Presenter content checks; no window owner, VM or Cloud actions."""
 import json
+import re
 import subprocess
 import time
 import remote_harness as h
@@ -23,7 +24,10 @@ set es to entire contents of w
 if (count es)>400 then error "PRESENTER_TREE_LIMIT"
 repeat with ei from 1 to count es
 set e to item ei of es
+set roleName to ""
+try
 set roleName to value of attribute "AXRole" of e
+end try
 if roleName is in {"AXWebArea", "AXStaticText", "AXHeading", "AXButton", "AXRadioButton"} then
 set labelText to ""
 repeat with attributeName in {"AXTitle", "AXValue", "AXDescription"}
@@ -45,7 +49,8 @@ set AppleScript's text item delimiters to linefeed
 return observedItems as text
 end tell'''.replace('PID',str(pid))
     result=subprocess.run(['/usr/bin/osascript','-e',script],capture_output=True,text=True,timeout=15)
-    h.require(result.returncode==0 and len(result.stdout)<65536,'PRESENTER_NATIVE_AX_READ_FAILED')
+    if result.returncode!=0 or len(result.stdout)>=65536:
+        error=h.Error('PRESENTER_NATIVE_AX_READ_FAILED');error.native_diagnostic=dict(exit=result.returncode,diagnostic=result.stderr[:1800]);raise error
     records={HEADER:[],PLATFORM:[]};web={HEADER:0,PLATFORM:0}
     for row in result.stdout.splitlines():
         parts=row.split('|',2)
@@ -60,12 +65,15 @@ def contains(view,window,words):
     return all(word in text for word in words)
 
 
-def await_content(pid,words=('Overview','Perception','Assessment'),timeout=18):
-    deadline=time.monotonic()+timeout
+def await_content(pid,words=('Overview','Perception','Assessment'),timeout=18,expected_state=None,settle_seconds=0):
+    began=time.monotonic();deadline=began+timeout
     while True:
         view=inspect(pid)
-        if contains(view,HEADER,('Vision Pilot',)) and contains(view,PLATFORM,words):return view
-        h.require(time.monotonic()<deadline,'PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED');time.sleep(.2)
+        state_ok=expected_state is None or re.search(r'(?<![A-Z])'+re.escape(expected_state)+r'(?![A-Z])','\n'.join(view['text'][PLATFORM])) is not None
+        if state_ok and contains(view,HEADER,('Vision Pilot',)) and contains(view,PLATFORM,words) and time.monotonic()-began>=settle_seconds:return view
+        if time.monotonic()>=deadline:
+            error=h.Error('PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED');error.native_diagnostic=view;raise error
+        time.sleep(.2)
 
 
 def press_tab(pid,name):
@@ -78,7 +86,10 @@ set es to entire contents of item 1 of ws
 set matchingItems to {}
 repeat with ei from 1 to count es
 set e to item ei of es
+set roleName to ""
+try
 set roleName to value of attribute "AXRole" of e
+end try
 if roleName is in {"AXButton", "AXRadioButton"} then
 set labelText to ""
 try
@@ -92,16 +103,24 @@ perform action "AXPress" of item 1 of matchingItems
 return "PRESENTER_TAB_DISPATCHED"
 end tell'''.replace('PID',str(pid)).replace('TAB_NAME',json.dumps(name))
     result=subprocess.run(['/usr/bin/osascript','-e',script],capture_output=True,text=True,timeout=15)
-    h.require(result.returncode==0 and result.stdout.strip()=='PRESENTER_TAB_DISPATCHED','PRESENTER_NATIVE_TAB_INPUT_FAILED')
+    if result.returncode!=0 or result.stdout.strip()!='PRESENTER_TAB_DISPATCHED':
+        error=h.Error('PRESENTER_NATIVE_TAB_INPUT_FAILED');error.native_diagnostic=dict(exit=result.returncode,diagnostic=result.stderr[:1800]);raise error
 
 
-def prove(workspace,records,label='native-page'):
+def prove(workspace,records,label='native-page',expected_state='AVAILABLE'):
     pid=workspace.configuration()['placement']['hostPid']
-    baseline=await_content(pid,('Overview','Perception','Assessment','Vision controller','Camera source','AVAILABLE'))
     states={}
-    for name,words in (('Perception',('AutoSteer','AutoSpeed','AutoDrive')),('Assessment',('Assessment service','Result validity')),('Overview',('Interpreted road path','Lead vehicle'))):
-        h.atomic(records/(label+'-'+name.lower()+'-intent.json'),dict(action='presenter-tab',tab=name,attemptOnce=True))
-        press_tab(pid,name);states[name]=await_content(pid,words)
+    try:
+        # The shared native owner adopts its client generation on its first
+        # five-second idle check (HTTP deadline three seconds). Observe the
+        # original page through that bounded startup window before dispatching
+        # any tab input; never replay a click lost to initial adoption.
+        baseline=await_content(pid,('Overview','Perception','Assessment','Vision controller','Camera source'),expected_state=expected_state,settle_seconds=10)
+        for name,words in (('Perception',('AutoSteer','AutoSpeed','AutoDrive')),('Assessment',('Assessment service','Result validity')),('Overview',('Interpreted road path','Lead vehicle'))):
+            h.atomic(records/(label+'-'+name.lower()+'-intent.json'),dict(action='presenter-tab',tab=name,attemptOnce=True))
+            press_tab(pid,name);states[name]=await_content(pid,words)
+    except h.Error as error:
+        h.atomic(records/(label+'-error.json'),dict(code=str(error),details=getattr(error,'native_diagnostic',{})));raise
     result=dict(outcome='PASS_NATIVE_PRESENTER_VISIBLE_CONTENT_AND_TABS',nativePresenterPid=pid,headerVisible=True,
         platformDocumentVisible=True,tabsVerified=list(states),liveStatusVisible=True,windowOwner='shared-native-presenter')
     h.atomic(records/(label+'-proof.json'),result);return result

@@ -125,7 +125,7 @@ def native_visible_drive(app,native,records):
 def worker(path):
     c=json.loads(path.read_bytes());root=path.parent;began=time.monotonic()
     out=dict(outcome='NOT_COMPLETE',acceptanceClaimed=False,securityGate='OPEN_PREVIOUS_UI_AVC',cleanup={})
-    vm=native=app=server=thread=awake=None;retained={};source_attempted=False
+    vm=native=app=server=thread=awake=workspace=None;retained={};source_attempted=False
     def stage(name,call):
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
         start=time.monotonic();value=call()
@@ -173,6 +173,10 @@ def worker(path):
                     client=json.load(response);h.require(client.get('canReload') is True and isinstance(client.get('sessionId'),str),'REVIEW_PAGE_RECOVERY_NOT_READY')
                 return dict(pageServed=True,readOnlyRecoveryReady=True)
             stage('presenter-page-ready-before-native-windows',page_ready)
+            from vision_presenter_page import prove as page_proof,inspect as page_inspect,contains as page_contains,PLATFORM
+            workspace=WorkspaceService(env,app.source_service.driver)
+            stage('presenter-only-native-window-start',lambda:workspace.execute('restore'))
+            stage('presenter-only-visible-document-before-vm',lambda:page_proof(workspace,root,'cold-native-page',expected_state='UNAVAILABLE'))
             stage('same-vision-vm-start',lambda:vm.execute('start','test',timeout=150))
             source_attempted=True
             stage('visible-carla-and-driving-control-start',lambda:app.source_service.simulation('start',target='test'))
@@ -193,7 +197,6 @@ def worker(path):
             h.atomic(root/'workspace.json',layout)
             h.require(layout['state']=='PLACED_AWAITING_VISUAL_REVIEW' and not layout['problems']
                 and layout['zOrder']['state']=='VERIFIED','REVIEW_SHARED_PRESENTER_WORKSPACE_INCOMPLETE')
-            from vision_presenter_page import prove as page_proof,inspect as page_inspect,contains as page_contains,PLATFORM
             stage('native-presenter-visible-page-and-tabs',lambda:page_proof(workspace,root))
             if c.get('pageRecoveryProof'):
                 before=(native/JOURNAL).read_bytes();source=json.loads(before)['source']
@@ -240,7 +243,12 @@ def worker(path):
         if vm is not None:
             with runtime_paths.installed_session(native):
                 try:
-                    if source_attempted:app.source_service.simulation('stop',target='test');WorkspaceService(env,app.source_service.driver).execute('close')
+                    if workspace is not None:
+                        workspace.execute('close')
+                        out['cleanup']['nativePresenterStopped']=not app.source_service.driver.live_process(workspace.configuration()['presenterCommand'])
+                except Exception:out['cleanup']['nativePresenterStopped']=False
+                try:
+                    if source_attempted:app.source_service.simulation('stop',target='test')
                     out['cleanup']['sourceStopped']=json.loads((native/JOURNAL).read_bytes())['source']['state']=='STOPPED'
                 except Exception:out['cleanup']['sourceStopped']=False
                 try:out['cleanup']['visionStopped']=vm.execute('stop','test',timeout=150)['vehicles']['test']['state']=='COMPLETED'
@@ -252,7 +260,7 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     c=configuration(a.config);records=Path(c['records'])/(('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
@@ -263,7 +271,7 @@ def main():
     if a.case_number>1:
         previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
         h.require(a.native_display and all(previous['cleanup'].values()) and (
-            previous['outcome']=='NOT_COMPLETE' and previous.get('code')=='REVIEW_NATIVE_AX_NOT_CONFIRMED'
+            previous['outcome']=='NOT_COMPLETE' and previous.get('code') in ('REVIEW_NATIVE_AX_NOT_CONFIRMED','PRESENTER_NATIVE_AX_READ_FAILED','PRESENTER_NATIVE_TAB_INPUT_FAILED','PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED')
             or a.case_number==3 and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED' and previous['endedBy']=='operator'),
             'REVIEW_PREVIOUS_FAILURE_NOT_RECONCILED')
     h.require(not records.exists(),'REVIEW_CASE_EXISTS_RECONCILE');records.mkdir(mode=0o700)
@@ -276,7 +284,7 @@ def main():
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
         h.require(camera['outcome']=='PASS_SAME_VISION_NATIVE_CAMERA_013_UPDATE' and camera['dataPreserved']
             and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
-        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number==3)
+        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3)
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
