@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+"""Explicit M4 human review, operator-closed workspace; no acceptance PASS."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import traceback
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import remote_harness as h
+
+
+def worker(path):
+    c=json.loads(path.read_bytes());root=path.parent;began=time.monotonic()
+    out=dict(outcome='NOT_COMPLETE',acceptanceClaimed=False,securityGate='OPEN_PREVIOUS_UI_AVC',cleanup={})
+    vm=native=app=server=thread=awake=None;retained={};source_attempted=False
+    def stage(name,call):
+        print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
+        start=time.monotonic();value=call()
+        print(json.dumps(dict(stage=name,state='COMPLETE',seconds=round(time.monotonic()-start,2))),flush=True)
+        return value
+    try:
+        h.require(subprocess.check_output(['/usr/sbin/sysctl','-n','hw.model'],text=True).strip()=='Mac16,8','REVIEW_M4_REQUIRED')
+        desktop=subprocess.check_output(['/usr/sbin/ioreg','-n','Root','-d1'],text=True)
+        h.require(not re.search('CGSSessionScreenIsLocked[^\r\n]{0,16}Yes',desktop),'REVIEW_M4_DESKTOP_LOCKED')
+        for name,pin in c['files'].items():h.require(h.digest(root/name)==pin,'REVIEW_TOOL_CHANGED')
+        package=Path(c['main']['packageRoot']);bundle=Path(c['host']['bundle'])
+        subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict','-R','=identifier "org.aosedge.sdvlab.vision.bootstrap" and anchor apple generic and certificate leaf[subject.OU] = "3NF57VKB3V"',str(bundle)],check=True,capture_output=True,timeout=120)
+        sys.path.insert(0,str(package/'aosedge-sdv-demo/apps/demo-orchestrator/src'))
+        import aosedge_demo_orchestrator
+        from aosedge_demo_orchestrator import runtime_paths
+        aosedge_demo_orchestrator.__path__.insert(0,str(bundle/'Contents/Resources/tooling/aosedge-sdv-demo/apps/demo-orchestrator/src/aosedge_demo_orchestrator'))
+        from aosedge_demo_orchestrator import vision_bootstrap as v,presenter,vision_presenter
+        from aosedge_demo_orchestrator.environment import EnvironmentService,JOURNAL
+        from aosedge_demo_orchestrator.vm import VMService
+        from aosedge_demo_orchestrator.application import DemoOrchestrator
+        from aosedge_demo_orchestrator.workspace import WorkspaceService
+        h.require(hasattr(vision_presenter,'NATIVE_CSS'),'REVIEW_NATIVE_PRESENTER_HOST_UPDATE_REQUIRED')
+        bootstrap=v.verify(bundle,c['main']['manifestSha256'])
+        h.require(bootstrap.manifest_sha256==c['host']['manifestSha256'],'REVIEW_SIGNED_HOST_CHANGED')
+        native=Path.home()/v.INSTANCE_NAME;s=json.loads((native/JOURNAL).read_bytes());i=s['vehicles']['test']
+        h.require(i['unitId']=='af6d074a-6ce1-49ba-b613-0476e7b6d1b5' and i['localVmId']=='89273f16-4be0-4b22-b4cb-58d08533c8bc'
+            and i['runtime']['state']==s['source']['state']=='STOPPED' and not s['source'].get('operation'),'REVIEW_IDLE_SAME_VISION_REQUIRED')
+        retained={Path.home()/n:(Path.home()/n/JOURNAL).read_bytes() for n in v.RETAINED_INSTANCE_NAMES}
+        awake=subprocess.Popen(['/usr/bin/caffeinate','-d','-i','-w',str(os.getpid())],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        with runtime_paths.installed_session(native):
+            env=EnvironmentService(catalog=v.SignedVisionCatalog(bootstrap),vm_profile=v.VM_PROFILE);vm=VMService(env)
+            app=DemoOrchestrator(environment_service=env,vm_service=vm)
+            stage('same-vision-vm-start',lambda:vm.execute('start','test',timeout=150))
+            source_attempted=True
+            stage('visible-carla-and-driving-control-start',lambda:app.source_service.simulation('start',target='test'))
+            stage('existing-source-connect',app.source_service.initialize_test)
+            stage('native-camera-and-model-input-start',lambda:app.source_service.camera_ingress('start'))
+            until=time.monotonic()+90
+            while True:
+                view=app.source_service.observe(guest=False,timeout=5).get('vision') or {}
+                if view.get('state')=='AVAILABLE' and view.get('reference'):break
+                h.require(time.monotonic()<until,'REVIEW_NATIVE_RESULT_NOT_AVAILABLE');time.sleep(.2)
+            server=presenter.make_server(vision_presenter.assets(root/'assets'),address=('127.0.0.1',18080),
+                reader=vision_presenter.VisionReader(app.source_service),vision_only=True)
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            workspace=WorkspaceService(env,app.source_service.driver)
+            layout=stage('shared-native-presenter-workspace-restore',lambda:workspace.execute('restore'))
+            # Reuse the normal bounded recovery when Dock registration changes
+            # the usable display. Never reimplement geometry or move windows here.
+            for _ in range(3):
+                if not layout.get('retryPending'):break
+                layout=workspace.execute('restore',recovery=True)
+            h.atomic(root/'workspace.json',layout)
+            h.require(layout['state']=='PLACED_AWAITING_VISUAL_REVIEW' and not layout['problems']
+                and layout['zOrder']['state']=='VERIFIED','REVIEW_SHARED_PRESENTER_WORKSPACE_INCOMPLETE')
+            ready=dict(state='READY_FOR_HUMAN_VISUAL_REVIEW',headed=True,tabs=['Overview','Perception','Assessment'],
+                nativeResultsAvailable=True,cameraIngressRunning=True,carlaStarted=True,acceptanceClaimed=False,
+                securityGate='OPEN_PREVIOUS_UI_AVC',holdSeconds=None,ownerPid=os.getpid(),windowOwner='shared-native-presenter')
+            h.atomic(root/'ready.json',ready);print(json.dumps(ready),flush=True)
+            while not (root/'stop.request').exists():
+                h.require(app.source_service.driver.live_process(workspace.configuration()['presenterCommand']),'REVIEW_PRESENTER_CLOSED');time.sleep(.5)
+            out['outcome']='VISUAL_REVIEW_SESSION_ENDED';out['endedBy']='operator'
+    except Exception as error:
+        value=str(error);out.update(code=value if value.isupper() and len(value)<180 else type(error).__name__,
+            failureLine=traceback.extract_tb(error.__traceback__)[-1].lineno)
+    finally:
+        if server is not None:
+            server.shutdown();thread.join(timeout=5);server.server_close();out['cleanup']['presenterStopped']=not thread.is_alive()
+        if vm is not None:
+            with runtime_paths.installed_session(native):
+                try:
+                    if source_attempted:app.source_service.simulation('stop',target='test');WorkspaceService(env,app.source_service.driver).execute('close')
+                    out['cleanup']['sourceStopped']=json.loads((native/JOURNAL).read_bytes())['source']['state']=='STOPPED'
+                except Exception:out['cleanup']['sourceStopped']=False
+                try:out['cleanup']['visionStopped']=vm.execute('stop','test',timeout=150)['vehicles']['test']['state']=='COMPLETED'
+                except Exception:out['cleanup']['visionStopped']=False
+            out['cleanup']['retainedJournalsUnchanged']=all((p/JOURNAL).read_bytes()==raw for p,raw in retained.items())
+        if awake is not None:awake.terminate();awake.wait(timeout=5);out['cleanup']['awakeHelperStopped']=True
+        out['seconds']=round(time.monotonic()-began,2);h.atomic(root/'result.json',out);print(json.dumps(out),flush=True)
+    return 0 if out['outcome']=='VISUAL_REVIEW_SESSION_ENDED' and all(out['cleanup'].values()) else 1
+
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');a=p.parse_args()
+    if a.worker:return worker(a.worker)
+    from vision_vm_campaign import configuration
+    c=configuration(a.config);records=Path(c['records'])/('vision-native-driving-review-01' if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
+    if a.stop:
+        code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
+        print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
+    h.require(not records.exists(),'REVIEW_CASE_EXISTS_RECONCILE');records.mkdir(mode=0o700)
+    here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-07' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+        files={f.name:h.digest(f) for f in files})
+    h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
+    options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
+    h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
+    proc=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/Path(__file__).name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    with (records/'progress.jsonl').open('x') as log:
+        for line in proc.stdout:h.require(log.tell()<1048576,'REVIEW_PROGRESS_LIMIT');log.write(line);log.flush();print(line.strip(),flush=True)
+    code=proc.wait(timeout=20)
+    result=json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c','from pathlib import Path;print(Path('+repr(str(remote/'result.json'))+').read_text())']),timeout=20))
+    h.atomic(records/'result.json',result);return code
+
+
+if __name__=='__main__':raise SystemExit(main())

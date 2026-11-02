@@ -21,6 +21,7 @@ import remote_harness as h
 def worker(path):
     c=json.loads(path.read_bytes());records=path.parent;result=dict(outcome='NOT_COMPLETE',phases=[],cleanup={},cloudMutation=False)
     vm=app=native=None;attempted=confirmed=source_started=False;retained={};began=time.monotonic();projection=None;original_script=None;original_guest=None
+    display=c.get('nativeDisplayPacket',False);h.require(type(display) is bool,'CAMERA_DISPLAY_PROFILE_INVALID');version='0.1.3' if display else '0.1.2'
     def phase(name,action):
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True);start=time.monotonic();value=action()
         h.atomic(records/(name+'.json'),dict(seconds=round(time.monotonic()-start,2),facts=value));result['phases'].append(dict(stage=name,seconds=round(time.monotonic()-start,2)))
@@ -63,12 +64,16 @@ def worker(path):
                     return value
                 projection.script=candidate_script;app.source_service.driver.guest=record_guest
             config=load_configuration(native);sdk,sdk_env=launch(native,config['cloudPython'],'unit_cloud.py')
-            payload=records/'camera-access-0.1.2.tar.gz'
+            payload=records/('camera-access-'+version+'.tar.gz')
             request=dict(servicesPacket=True,cloudDomain=selected_domain(state),oemOwner=cloud_binding(state)['ownerId'],
                 oemCredential=str(config['cloudProfiles']['oem-delivery']['credential']),
-                permanentDelivery=dict(authorized=True,recoveryFirst=True,rootfsVersion='6.1.1-vision-camera.6',cameraVersion='0.1.2',perceptionVersion='0.1.1',assessmentVersion='0.1.1'),
-                componentType='aos-vision-vm-1.0.0-main-qemuarm64-camera-access',version='0.1.2',payload=str(payload),payloadSha256=c['camera']['sha256'],payloadBytes=c['camera']['bytes'],
+                permanentDelivery=dict(authorized=True,recoveryFirst=True,rootfsVersion='6.1.1-vision-camera.6',cameraVersion=version,perceptionVersion='0.1.1',assessmentVersion='0.1.1'),
+                componentType='aos-vision-vm-1.0.0-main-qemuarm64-camera-access',version=version,payload=str(payload),payloadSha256=c['camera']['sha256'],payloadBytes=c['camera']['bytes'],
                 vehicles=dict(test={k:item[k] for k in ('unitId','systemUid','unitSetId','nodeId')}))
+            if display:
+                h.require(env.catalog.vision_native_display,'CAMERA_NATIVE_DISPLAY_HOST_REQUIRED')
+                request['nativeDisplayPacket']=True
+                request['permanentDelivery']['nativeDisplayContractSha256']=h.digest(tooling.parents[2]/'contracts/vision-vm/native-display.v1.json')
             if c.get('reusePublished'):request['deploymentId']=c['deploymentId']
             request['vehicles']['test']['nodeHardwareId']=item['cloud']['identity']['nodeHardwareId']
             def component(action,**extra):
@@ -87,10 +92,11 @@ except Exception as error:
                 h.require(done.returncode==0,'CAMERA_NATIVE_STATUS_UNAVAILABLE');value=json.loads(done.stdout)
                 if not value.get('ok'):h.atomic(records/'native-snapshot-error.json',value)
                 h.require(value.get('ok'),value.get('code','CAMERA_NATIVE_SNAPSHOT_FAILED'));return value['data']
+            catalog=phase('read-only-cloud-before-start',lambda:component('status')) if display else None
             phase('same-retained-vision-start',lambda:vm.execute('start','test',timeout=150))
             before=phase('native-camera-before-update',lambda:guest(baseline=True))
             h.require(before['rootfsVersion']=='VERSION="6.1.1-vision-camera.6"' and before['camera']['version'] in
-                (('0.1.1','0.1.2') if c.get('reusePublished') else ('0.1.1',)) and before['enforcing'],'CAMERA_NATIVE_BASELINE_CHANGED')
+                (('0.1.2',) if display else ('0.1.1','0.1.2') if c.get('reusePublished') else ('0.1.1',)) and before['enforcing'],'CAMERA_NATIVE_BASELINE_CHANGED')
             source_started=True;phase('normal-source-start',lambda:app.source_service.simulation('start',target='test'))
             phase('normal-source-enrollment',app.source_service.initialize_test)
             if c.get('replacementProof'):
@@ -112,10 +118,10 @@ except Exception as error:
                 published=catalog;result['uploadRepeated']=False
             else:
                 h.require(catalog['publication']['stage']=='NOT_PUBLISHED' and not catalog['versions'],'CAMERA_PUBLICATION_EXISTS_RECONCILE')
-                signed=phase('camera-oem-sign',lambda:component('sign',output=str(records/'camera-oem-0.1.2.tar.gz')))
-                h.atomic(records/'camera-upload-intent.json',dict(attemptStarted=True,version='0.1.2',payloadSha256=c['camera']['sha256'],bundleSha256=signed['sha256']))
+                signed=phase('camera-oem-sign',lambda:component('sign',output=str(records/('camera-oem-'+version+'.tar.gz'))))
+                h.atomic(records/'camera-upload-intent.json',dict(attemptStarted=True,version=version,payloadSha256=c['camera']['sha256'],bundleSha256=signed['sha256']))
                 attempted=True;result['cloudMutation']=True
-                uploaded=phase('camera-upload',lambda:component('upload',bundle=str(records/'camera-oem-0.1.2.tar.gz'),expectedSha256=signed['sha256']));request['deploymentId']=uploaded['deploymentId']
+                uploaded=phase('camera-upload',lambda:component('upload',bundle=str(records/('camera-oem-'+version+'.tar.gz')),expectedSha256=signed['sha256']));request['deploymentId']=uploaded['deploymentId']
                 end=time.monotonic()+180
                 while True:
                     published=component('status');h.atomic(records/'camera-publication-latest.json',published)
@@ -133,13 +139,13 @@ except Exception as error:
             end=time.monotonic()+150
             while True:
                 after=guest();cloud=component('status');h.atomic(records/'camera-native-latest.json',after)
-                if after['camera']['version']=='0.1.2' and any((r.get('installed_component') or {}).get('version')=='0.1.2' and not r.get('pending_component') for r in cloud['unit']['components'] or []):break
+                if after['camera']['version']==version and any((r.get('installed_component') or {}).get('version')==version and not r.get('pending_component') for r in cloud['unit']['components'] or []):break
                 h.require(time.monotonic()<end,'CAMERA_NATIVE_UPDATE_NOT_CONFIRMED');time.sleep(2)
             h.require(after['cameraPayloadSha256']==c['camera']['entrySha256'] and after['enforcing'],'CAMERA_NATIVE_BYTES_OR_POLICY_CHANGED')
             for key in ('machineId','rootfsVersion','cameraStoreUuid','provisioned','authorizedKeysPresent','rootHomeMount','sshHostKeyMounts'):
                 h.require(after[key]==before[key],'CAMERA_RETAINED_DATA_CHANGED')
-            confirmed=True;result.update(outcome='PASS_SAME_VISION_NATIVE_CAMERA_012_UPDATE',sameVm=True,sameCameraStore=True,dataPreserved=True,
-                rootfsVersion='6.1.1-vision-camera.6',cameraVersion='0.1.2',rootfsCloudInventory='RECONCILED_BEFORE_CAMERA_UPDATE' if c.get('reusePublished') else 'KNOWN_OMISSION_NOT_PASSED')
+            confirmed=True;result.update(outcome='PASS_SAME_VISION_NATIVE_CAMERA_'+version.replace('.','')+'_UPDATE',sameVm=True,sameCameraStore=True,dataPreserved=True,
+                rootfsVersion='6.1.1-vision-camera.6',cameraVersion=version,rootfsCloudInventory='RECONCILED_BEFORE_CAMERA_UPDATE' if c.get('reusePublished') else 'KNOWN_OMISSION_NOT_PASSED')
     except Exception as error:
         value=str(error);result.update(code=value if re.fullmatch(r'[A-Z][A-Z0-9_:-]{1,160}(?::test|:production)?',value) else type(error).__name__,failureLine=traceback.extract_tb(error.__traceback__)[-1].lineno)
     finally:
@@ -198,11 +204,54 @@ def reuse_published(c,build,root,prior,reconcile_baseline=False,replacement_proo
     h.atomic(records/'transport.json',dict(exit=code,stderrPresent=bool(diagnostic)));return code
 
 
+def native_display_update(c,root,prepare_only=False):
+    """One exact successor; reconcile an existing attempt instead of retrying."""
+    build=Path('/Volumes/SDV-Dev/sdv/build/vision-services/camera-native-display-01');platform=root.parent/'vision-camera-platform'
+    revision=h.run(['git','-C',str(platform),'rev-parse','HEAD']).strip()
+    h.require(not h.run(['git','-C',str(platform),'diff','HEAD','--name-only']),'COMMITTED_CAMERA_SOURCE_REQUIRED')
+    payload=build/'camera-access-0.1.3.tar.gz'
+    if build.exists():
+        camera=json.loads((build/'artifact.json').read_bytes())
+        h.require(camera['version']=='0.1.3' and camera['platformRevision']==revision and h.digest(payload)==camera['sha256'],'CAMERA_DISPLAY_ARTIFACT_CHANGED')
+    else:
+        build.mkdir(mode=0o700)
+        subprocess.run([sys.executable,'-B',str(platform/'tools/build_camera_access_payload.py'),'--version','0.1.3','--output',str(build/'payload.tar')],check=True,capture_output=True)
+        raw=(build/'payload.tar').read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:entry=archive.extractfile('bin/camera-access').read()
+        import hashlib
+        payload.write_bytes(gzip.compress(raw,mtime=0));payload.chmod(0o444)
+        camera=dict(version='0.1.3',bytes=payload.stat().st_size,sha256=h.digest(payload),entrySha256=hashlib.sha256(entry).hexdigest(),platformRevision=revision)
+        h.atomic(build/'artifact.json',camera)
+    if prepare_only:print(json.dumps(dict(outcome='CAMERA_013_PREPARED_NOT_SIGNED_OR_PUBLISHED',artifact=str(build/'artifact.json'))));return 0
+    host=json.loads((Path(c['records'])/'vision-services-host-07/result.json').read_bytes())
+    h.require(host['outcome']=='PASS_SIGNED_VISION_HOST_DELIVERY' and host['retainedJournalsUnchanged'],'CAMERA_NATIVE_HOST_DELIVERY_REQUIRED')
+    records=Path(c['records'])/'vision-native-display-camera-update-01';remote=Path(c['remoteRoot'])/records.name
+    h.require(not records.exists(),'CAMERA_DISPLAY_ATTEMPT_EXISTS_RECONCILE');records.mkdir(mode=0o700)
+    here=Path(__file__).resolve().parent
+    files=[Path(__file__).resolve(),here/'vision_permanent_component_cloud.py',here/'vision_delivery_guest.py',here/'remote_harness.py',root/'scripts/distribution/installation_inputs.py',payload]
+    context=dict(main=c['main'],host=host,nativeDisplayPacket=True,camera=camera,files={p.name:h.digest(p) for p in files})
+    h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
+    options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');index=options.index('-b');options[index:index+2]=['-o','BindAddress='+options[index+1]]
+    h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
+    py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
+    process=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/files[0].name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    with (records/'progress.jsonl').open('x') as stream:
+        for line in process.stdout:h.require(stream.tell()<1048576,'CAMERA_PROGRESS_LIMIT');stream.write(line);stream.flush();print(line.strip(),flush=True)
+    code=process.wait(timeout=15);diagnostic=process.stderr.read(8192)
+    collect='import pathlib,json;p=pathlib.Path('+repr(str(remote))+');print(json.dumps({f.name:json.loads(f.read_bytes()) for f in p.glob("*.json") if f.name!="context.json" and f.stat().st_size<2097152}))'
+    for name,value in json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',collect]),timeout=20)).items():h.atomic(records/name,value)
+    h.atomic(records/'transport.json',dict(exit=code,stderrPresent=bool(diagnostic)));return code
+
+
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--config',type=Path);parser.add_argument('--worker',type=Path);parser.add_argument('--reuse-published',action='store_true');parser.add_argument('--recovery-receipt',type=Path);parser.add_argument('--reconcile-baseline',action='store_true');parser.add_argument('--replacement-proof',action='store_true');a=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--config',type=Path);parser.add_argument('--worker',type=Path);parser.add_argument('--reuse-published',action='store_true');parser.add_argument('--recovery-receipt',type=Path);parser.add_argument('--reconcile-baseline',action='store_true');parser.add_argument('--replacement-proof',action='store_true');parser.add_argument('--native-display',action='store_true');parser.add_argument('--prepare-only',action='store_true');a=parser.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     c=configuration(a.config);root=Path(__file__).resolve().parents[2];build=Path('/Volumes/SDV-Dev/sdv/build/vision-services/camera-oem-01')
+    if a.native_display:
+        h.require(not any((a.reuse_published,a.recovery_receipt,a.reconcile_baseline,a.replacement_proof)),'CAMERA_DISPLAY_PROFILE_AMBIGUOUS')
+        return native_display_update(c,root,a.prepare_only)
+    h.require(not a.prepare_only,'CAMERA_PREPARE_DISPLAY_PROFILE_REQUIRED')
     if a.reuse_published:return reuse_published(c,build,root,a.recovery_receipt,a.reconcile_baseline,a.replacement_proof)
     h.require(not build.exists(),'CAMERA_ARTIFACT_EXISTS_RECONCILE');build.mkdir(mode=0o700)
     platform=root.parent/'vision-camera-platform';revision=h.run(['git','-C',str(platform),'rev-parse','HEAD']).strip()

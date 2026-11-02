@@ -4,6 +4,7 @@
 """Assemble a non-installed native UI/web/helper candidate from explicit inputs."""
 
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -19,6 +20,16 @@ HELPERS = (
     'brake_event_scenario.py', 'road_recovery.py',
 )
 PACKAGE = Path('apps/demo-orchestrator/src/aosedge_demo_orchestrator')
+
+
+def native_controller_sources(gateway):
+    """Explicit producer composition; older pinned producers are single-file."""
+    selector=gateway/'tools/native_ui_sources.py'
+    if not selector.exists():return [regular(gateway,Path('tools/KeyboardControl.swift'))]
+    regular(gateway,Path('tools/native_ui_sources.py'))
+    spec=importlib.util.spec_from_file_location('producer_native_ui_sources',selector)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return [regular(gateway,p.relative_to(gateway)) for p in module.sources(gateway,'health')]
 
 
 def safe_relative(value):
@@ -116,8 +127,10 @@ def plan(integration, gateway, inputs):
         if Path(required) not in files:
             raise BundleError('Required native/web entry missing')
     # Freeze source identity, not merely a current Git revision label.
+    if (gateway/'tools/native_ui_sources.py').is_file() and receipt['inputHashes'].get(str(gateway/'tools/native_ui_sources.py')) != sha256(gateway/'tools/native_ui_sources.py'):
+        raise BundleError('Native composition selector no longer matches the build receipt')
     for source in (integration / PACKAGE / 'native/PresenterWorkspace.swift',
-                   gateway / 'tools/KeyboardControl.swift', gateway / 'tools/KeyboardControl-Info.plist',
+                   *native_controller_sources(gateway), gateway / 'tools/KeyboardControl-Info.plist',
                    integration / 'apps/presenter-ui/package-lock.json'):
         if receipt['inputHashes'].get(str(source)) != sha256(source):
             raise BundleError('Source no longer matches the build receipt')

@@ -107,10 +107,15 @@ def prepare_controller(paths, progress):
         paths["packaged-runtime"].verify("ui")
         return
     source = paths["runtime-root"] / "tools/KeyboardControl.swift"
-    if paths["keyboard"].stat().st_mtime >= source.stat().st_mtime:
+    sources=[source]
+    selector=source.parent/'native_ui_sources.py'
+    if selector.is_file():
+        import runpy
+        sources=runpy.run_path(str(selector))['sources'](paths['runtime-root'],'health')
+    if paths["keyboard"].stat().st_mtime >= max(p.stat().st_mtime for p in sources):
         return
     progress("Workspace: compiling the changed native Controller only")
-    result = subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", str(source), "-o", str(paths["keyboard"]),
+    result = subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", *map(str,sources), "-o", str(paths["keyboard"]),
                              "-framework", "AppKit"], capture_output=True, timeout=60)
     if result.returncode:
         raise EnvironmentError("WORKSPACE_CONTROLLER_BUILD_FAILED")
@@ -321,8 +326,9 @@ class WorkspaceService:
                     continue
                 foreground_pids.append(pid)
                 try:
+                    vision_display=getattr(self.environment.catalog,'vision_native_display',False)
                     actual = window(pid, layout[name] if action == "restore" else None,
-                                    title=("CARLA — Driving Control & Telemetry" if combined else "CARLA — Live Driving Control") if name == "controller" else None)
+                                    title=("CARLA — Driving Control & Vision" if vision_display else "CARLA — Driving Control & Telemetry" if combined else "CARLA — Live Driving Control") if name == "controller" else None)
                     surfaces[name] = dict(actual=actual, expected=layout[name])
                     if any(abs(a - b) > 3 for a, b in zip(actual, layout[name])):
                         problems.append(name + ": geometry differs")

@@ -381,6 +381,9 @@ function run(args) {
                 if scopes!=('vision-context-read','vision-assessment-publish'):
                     raise EnvironmentError('SOURCE_VISION_EXCHANGE_SCOPE_INVALID')
                 config['runtime']['vision_exchange_scopes']=list(scopes)
+            if getattr(self.vm.environment.catalog,'vision_native_display',False):
+                if not scopes:raise EnvironmentError('SOURCE_VISION_DISPLAY_REQUIRES_EXCHANGE')
+                config['runtime']['vision_native_display']=True
         if packaged is not None:
             config["route"]["start_spawn_point"] = 88  # Qualified equivalent of Editor index 40.
         atomic_json(run / "input.json", config)
@@ -408,6 +411,9 @@ function run(args) {
             "--scene-command", json.dumps([*cli,
                 "--output", "json", "simulation"])]
         runner.extend(authentication.runner_options(self, state))
+        if config['runtime'].get('vision_native_display') is True:
+            # The Vision composition deliberately has no Health scene adapter.
+            index=runner.index('--scene-command');del runner[index:index+2]
         source = dict(runId=identity, controlDirectory=str(control.relative_to(self.root)),
             runDirectory=str(run.relative_to(self.root)), simulatorCommand=simulator, runnerCommand=runner,
             state="STARTING", assignmentGeneration=saved_generation, operation=None, nativeTelemetry=True)

@@ -25,6 +25,12 @@ def digest(path):
 
 
 def control_prefix(path):
+    shared=path.parent/'native/DrivingCore.swift'
+    if shared.exists():
+        source=shared.read_text()
+        marker='// Display panels can consume data and request keyboard focus, never send controls.'
+        if source.count(marker)!=1:raise ValueError('CONTROL_SOURCE_BOUNDARY_INVALID')
+        return source.split(marker,1)[0]
     source = path.read_text()
     if source.count('final class TelemetryView: NSView {') != 1:
         raise ValueError('CONTROL_SOURCE_BOUNDARY_INVALID')
@@ -41,7 +47,8 @@ def build(workspace, gateway, output):
     source = gateway/'tools/KeyboardControl.swift'
     fixture = HERE/'native/ControlFixture.swift'
     runner = HERE/'native/NativeUIRunner.swift'
-    inputs = {str(p): digest(p) for p in (source, fixture, runner)}
+    shared=source.parent/'native/DrivingCore.swift'
+    inputs = {str(p): digest(p) for p in (source, fixture, runner,*([shared] if shared.exists() else []))}
     output.mkdir(mode=0o700)
     steps = []
     with directory(workspace) as scratch:

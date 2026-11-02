@@ -74,6 +74,19 @@ HTML='''<!doctype html><html lang="en"><head><meta charset="utf-8">
 
 CSS='''*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172c45;font:16px system-ui,sans-serif}header,nav,main,footer{max-width:1240px;margin:auto}header{height:122px;display:flex;align-items:center;justify-content:space-between;padding:22px 24px}h1{font-size:30px;margin:0}.eyebrow{font-size:13px;letter-spacing:.12em;margin:0 0 5px;color:#53708c}.badge{border:1px solid #c1d2df;border-radius:20px;padding:10px 16px;font-size:12px;font-weight:700}nav{display:flex;gap:8px;padding:0 24px;height:54px;border-bottom:1px solid #ced9e4}button{font:inherit;border:0;background:transparent;color:#425e78;padding:0 22px;cursor:pointer;border-bottom:3px solid transparent}button[aria-selected=true]{border-color:#1476b8;color:#075789;font-weight:700}button:focus-visible{outline:3px solid #f1b13d}main{padding:24px;min-height:660px}.status-row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.status-row article{background:white;border:1px solid #d9e1ea;border-radius:10px;padding:16px;min-height:87px}.status-row span{display:block;color:#5a7186;font-size:13px}.status-row strong{display:block;padding-top:8px;font-size:18px;font-variant-numeric:tabular-nums}.notice{min-height:44px;padding:12px 0;color:#4c6174;font-size:14px;margin:0}.grid{display:grid;grid-template-columns:1.7fr 1fr;gap:18px}.card{border:1px solid #d9e1ea;border-radius:12px;background:#fff;padding:22px}.card h2{font-size:20px;margin:0 0 8px}.card p{color:#566c80;font-size:14px;line-height:1.5;margin:6px 0 12px}.plot-card{height:445px}.stack{display:grid;grid-template-rows:1fr 1fr;gap:18px}.result{display:block;font-size:23px;margin:14px 0;min-height:31px}.wide{height:445px}.model-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0}.model-grid article{background:#f2f6fb;padding:22px;border-radius:8px;min-height:130px}.model-grid h3{margin:0 0 10px}svg{display:block;height:260px;width:100%;background:#f8fafc;border-radius:8px}svg text{font-size:13px;fill:#5d7386}.axis{stroke:#c9d6e3;stroke-width:1;fill:none}#path-line{stroke:#138b9a;stroke-width:4;fill:none}.metrics{display:flex;justify-content:space-between;margin-top:10px;font-size:13px;gap:20px}.metrics b{display:inline-block;min-width:65px;font-variant-numeric:tabular-nums}#association{height:22px}dl{display:grid;grid-template-columns:180px 1fr;gap:20px;margin-top:30px}dt{font-weight:700}dd{margin:0}footer{font-size:12px;color:#667c91;padding:16px 24px 24px}[hidden]{display:none!important}@media(max-width:800px){.badge{max-width:190px}.status-row{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.wide{height:auto;min-height:445px}.model-grid{grid-template-columns:1fr}.plot-card{height:auto}header{height:140px}}'''
 
+NATIVE_CSS='''
+/* Shared native Presenter shell: one full-width header and one content pane. */
+body[data-native="header"]{height:100vh;overflow:hidden}
+body[data-native="header"] header{height:100vh;max-width:none;padding:8px 24px}
+body[data-native="header"] h1{font-size:25px}
+body[data-native="header"] nav,body[data-native="header"] main,body[data-native="header"] footer{display:none}
+body[data-native="browser"] header{display:none}
+body[data-native="browser"] nav{padding-top:6px;height:54px}
+body[data-native="browser"] main{padding:18px;min-height:0}
+body[data-native="browser"] footer{padding:10px 18px}
+'''
+CSS+=NATIVE_CSS
+
 JS='''"use strict";
 const byId=id=>document.getElementById(id), text=(id,value)=>{byId(id).textContent=value;};
 const empty=()=>({state:"UNAVAILABLE",reason:"WAITING_FOR_ANALYSIS",frame:null,cameraFrame:null,captureAgeMs:null,perceptionVersion:null,assessmentVersion:null,lead:null,path:null,plan:null,imageMatched:false});
@@ -101,4 +114,7 @@ document.querySelectorAll('[role="tab"]').forEach(button=>button.addEventListene
 async function poll(){try{const response=await fetch("/api/presenter/snapshot",{cache:"no-store"});if(!response.ok)throw Error("Observation unavailable");const snapshot=await response.json();if(snapshot.profile!=="vision")throw Error("Wrong profile");lastSuccess=performance.now();render(snapshot);}catch{render({vision:empty()});text("reason","Live observation unavailable — previous valid results cleared.");}finally{setTimeout(poll,200);}}
 setInterval(()=>{if(lastSuccess&&performance.now()-lastSuccess>1200){render({vision:empty()});text("reason","Observation connection lost — previous valid results cleared.");}},200);
 poll();
+// The same native Presenter host opens #native-header and #native-browser.
+const nativePart=location.hash.match(/^#native-(header|browser)$/);
+if(nativePart)document.body.dataset.native=nativePart[1];
 '''
