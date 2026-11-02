@@ -204,6 +204,41 @@ def reuse_published(c,build,root,prior,reconcile_baseline=False,replacement_proo
     h.atomic(records/'transport.json',dict(exit=code,stderrPresent=bool(diagnostic)));return code
 
 
+def worker_command(python,script,context):
+    # Keep isolated Python while explicitly admitting only the pinned case's
+    # helpers. -I intentionally omits a directly executed script directory.
+    code='import sys,runpy;sys.path.insert(0,'+repr(str(script.parent))+');sys.argv=['+repr(str(script))+',"--worker",'+repr(str(context))+'];runpy.run_path('+repr(str(script))+',run_name="__main__")'
+    return [python,'-I','-B','-c',code]
+
+
+def resume_display_start(c):
+    """Resume only the proven pre-entry import failure, never a Cloud mutation."""
+    records=Path(c['records'])/'vision-native-display-camera-update-01';remote=Path(c['remoteRoot'])/records.name
+    proof=json.loads((records/'launch-reconciliation.json').read_bytes());old=json.loads((records/'transport.json').read_bytes())
+    h.require(proof==dict(outcome='WORKER_IMPORT_FAILURE_BEFORE_ENTRY_CONFIRMED',noMutationIntent=True,workerAndInputsUnchanged=True,visionAndSourceStopped=True)
+        and old==dict(exit=1,stderrPresent=True) and not (records/'result.json').exists(),'CAMERA_START_NOT_RECONCILED')
+    py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
+    preflight='''import pathlib,json,hashlib
+p=pathlib.Path(REMOTE);c=json.loads((p/'context.json').read_bytes())
+assert c['nativeDisplayPacket'] is True and c['camera']['version']=='0.1.3'
+assert not (p/'result.json').exists() and not any(p.glob('camera-*-intent.json')) and not (p/'read-only-cloud-before-start.json').exists()
+assert all(not (p/name).is_symlink() and hashlib.sha256((p/name).read_bytes()).hexdigest()==pin for name,pin in c['files'].items())
+s=json.loads((pathlib.Path.home()/'SDV-Vision-Camera-Image-Lab-Data/.run/demo-current/journal.json').read_bytes())
+assert s['source']['state']==s['vehicles']['test']['runtime']['state']=='STOPPED'
+assert s['vehicles']['test']['unitId']=='af6d074a-6ce1-49ba-b613-0476e7b6d1b5' and s['vehicles']['test']['localVmId']=='89273f16-4be0-4b22-b4cb-58d08533c8bc'
+print('UNCHANGED_PRE_ENTRY_WORKER_READY')
+'''.replace('REMOTE',repr(str(remote)))
+    h.require(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',preflight]),timeout=20).strip()=='UNCHANGED_PRE_ENTRY_WORKER_READY','CAMERA_START_PRECONDITION_CHANGED')
+    h.atomic(records/'transport-before-resume.json',old)
+    process=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join(worker_command(py,remote/'vision_services_camera_update.py',remote/'context.json'))],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    with (records/'progress.jsonl').open('a') as stream:
+        for line in process.stdout:h.require(stream.tell()<1048576,'CAMERA_PROGRESS_LIMIT');stream.write(line);stream.flush();print(line.strip(),flush=True)
+    code=process.wait(timeout=15);diagnostic=process.stderr.read(8192)
+    collect='import pathlib,json;p=pathlib.Path('+repr(str(remote))+');print(json.dumps({f.name:json.loads(f.read_bytes()) for f in p.glob("*.json") if f.name!="context.json" and f.stat().st_size<2097152}))'
+    for name,value in json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',collect]),timeout=20)).items():h.atomic(records/name,value)
+    h.atomic(records/'transport.json',dict(exit=code,stderrPresent=bool(diagnostic)));return code
+
+
 def native_display_update(c,root,prepare_only=False):
     """One exact successor; reconcile an existing attempt instead of retrying."""
     build=Path('/Volumes/SDV-Dev/sdv/build/vision-services/camera-native-display-01');platform=root.parent/'vision-camera-platform'
@@ -223,7 +258,7 @@ def native_display_update(c,root,prepare_only=False):
         camera=dict(version='0.1.3',bytes=payload.stat().st_size,sha256=h.digest(payload),entrySha256=hashlib.sha256(entry).hexdigest(),platformRevision=revision)
         h.atomic(build/'artifact.json',camera)
     if prepare_only:print(json.dumps(dict(outcome='CAMERA_013_PREPARED_NOT_SIGNED_OR_PUBLISHED',artifact=str(build/'artifact.json'))));return 0
-    host=json.loads((Path(c['records'])/'vision-services-host-08/result.json').read_bytes())
+    host=json.loads((Path(c['records'])/'vision-services-host-09/result.json').read_bytes())
     h.require(host['outcome']=='PASS_SIGNED_VISION_HOST_DELIVERY' and host['retainedJournalsUnchanged'],'CAMERA_NATIVE_HOST_DELIVERY_REQUIRED')
     records=Path(c['records'])/'vision-native-display-camera-update-01';remote=Path(c['remoteRoot'])/records.name
     h.require(not records.exists(),'CAMERA_DISPLAY_ATTEMPT_EXISTS_RECONCILE');records.mkdir(mode=0o700)
@@ -234,7 +269,7 @@ def native_display_update(c,root,prepare_only=False):
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');index=options.index('-b');options[index:index+2]=['-o','BindAddress='+options[index+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
-    process=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/files[0].name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    process=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join(worker_command(py,remote/files[0].name,remote/'context.json'))],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     with (records/'progress.jsonl').open('x') as stream:
         for line in process.stdout:h.require(stream.tell()<1048576,'CAMERA_PROGRESS_LIMIT');stream.write(line);stream.flush();print(line.strip(),flush=True)
     code=process.wait(timeout=15);diagnostic=process.stderr.read(8192)
@@ -244,10 +279,13 @@ def native_display_update(c,root,prepare_only=False):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--config',type=Path);parser.add_argument('--worker',type=Path);parser.add_argument('--reuse-published',action='store_true');parser.add_argument('--recovery-receipt',type=Path);parser.add_argument('--reconcile-baseline',action='store_true');parser.add_argument('--replacement-proof',action='store_true');parser.add_argument('--native-display',action='store_true');parser.add_argument('--prepare-only',action='store_true');a=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--config',type=Path);parser.add_argument('--worker',type=Path);parser.add_argument('--reuse-published',action='store_true');parser.add_argument('--recovery-receipt',type=Path);parser.add_argument('--reconcile-baseline',action='store_true');parser.add_argument('--replacement-proof',action='store_true');parser.add_argument('--native-display',action='store_true');parser.add_argument('--prepare-only',action='store_true');parser.add_argument('--resume-native-start',action='store_true');a=parser.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     c=configuration(a.config);root=Path(__file__).resolve().parents[2];build=Path('/Volumes/SDV-Dev/sdv/build/vision-services/camera-oem-01')
+    if a.resume_native_start:
+        h.require(a.native_display and not any((a.prepare_only,a.reuse_published,a.recovery_receipt,a.reconcile_baseline,a.replacement_proof)),'CAMERA_RESUME_PROFILE_REQUIRED')
+        return resume_display_start(c)
     if a.native_display:
         h.require(not any((a.reuse_published,a.recovery_receipt,a.reconcile_baseline,a.replacement_proof)),'CAMERA_DISPLAY_PROFILE_AMBIGUOUS')
         return native_display_update(c,root,a.prepare_only)

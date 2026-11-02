@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.7 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.8 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -87,6 +87,8 @@ pictures. Native display work never writes the control bridge.
 3. Add the OEM annotation projection and independently version its compatible
    Camera Access package. Validate old strict application messages unchanged.
 4. Add signed-host selection, read-only native feed and the Vision panel.
+   The actual asynchronous reader must pass a short complete reply test without
+   waiting for additional pipe bytes; parser-only units do not prove delivery.
    Test profile isolation, malformed JPEG/metadata, stale/loss/recovery,
    aspect-fit overlays, tab/frame rectangle stability and normal cleanup.
 5. Execute one named M4 scenario with the retained Vision VM and no Main

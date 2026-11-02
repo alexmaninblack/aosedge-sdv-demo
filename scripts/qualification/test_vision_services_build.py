@@ -7,9 +7,22 @@ import runpy
 import unittest
 import tempfile
 import hashlib
+import subprocess
+import sys
 
 
 class ClosureCommandTests(unittest.TestCase):
+    def test_isolated_camera_worker_admits_only_its_explicit_helper_directory(self):
+        module=runpy.run_path(str(Path(__file__).with_name('vision_services_camera_update.py')))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);script=root/'worker.py';context=root/'context.json'
+            (root/'fixture_helper.py').write_text("VALUE='PINNED_HELPER_READY'\n")
+            script.write_text("import sys,fixture_helper\nassert sys.argv[1:] == ['--worker',"+repr(str(context))+"]\nprint(fixture_helper.VALUE)\n")
+            command=module['worker_command'](sys.executable,script,context)
+            self.assertEqual(command[1:3],['-I','-B'])
+            done=subprocess.run(command,text=True,capture_output=True,timeout=10)
+            self.assertEqual(done.returncode,0,done.stderr);self.assertEqual(done.stdout.strip(),'PINNED_HELPER_READY')
+
     def test_rootfs_update_refuses_stranding_old_owner_cache_before_publication(self):
         module=runpy.run_path(str(Path(__file__).with_name('vision_permanent_rootfs_worker.py')))
         cm=dict(imageManager=dict(installPath='/var/aos/downloads/vision-services/cm-images'))
