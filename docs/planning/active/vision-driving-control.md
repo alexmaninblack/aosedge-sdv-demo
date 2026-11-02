@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.6 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.7 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -72,7 +72,9 @@ No full identifiers, JPEGs or raw detections enter the browser/Presenter DTO.
 The native read-only child feed can receive bounded associations and pixels;
 credentials and unrestricted diagnostics cannot enter stdout, logs or reports.
 The pipe reader has one decode owner and one coalesced main-thread delivery,
-not a queue of images or UI jobs. Feed writes have a 100-ms allowance included
+not a queue of images or UI jobs. The parent requests exactly one read-only
+sample and includes its entire request-to-decode time in capture age, so a
+scheduler stall or old pipe bytes cannot refresh an image. Feed writes have a 100-ms allowance included
 in capture age; a blocked consumer closes the feed instead of replaying old
 pictures. Native display work never writes the control bridge.
 

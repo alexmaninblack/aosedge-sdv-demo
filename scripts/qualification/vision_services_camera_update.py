@@ -223,7 +223,7 @@ def native_display_update(c,root,prepare_only=False):
         camera=dict(version='0.1.3',bytes=payload.stat().st_size,sha256=h.digest(payload),entrySha256=hashlib.sha256(entry).hexdigest(),platformRevision=revision)
         h.atomic(build/'artifact.json',camera)
     if prepare_only:print(json.dumps(dict(outcome='CAMERA_013_PREPARED_NOT_SIGNED_OR_PUBLISHED',artifact=str(build/'artifact.json'))));return 0
-    host=json.loads((Path(c['records'])/'vision-services-host-07/result.json').read_bytes())
+    host=json.loads((Path(c['records'])/'vision-services-host-08/result.json').read_bytes())
     h.require(host['outcome']=='PASS_SIGNED_VISION_HOST_DELIVERY' and host['retainedJournalsUnchanged'],'CAMERA_NATIVE_HOST_DELIVERY_REQUIRED')
     records=Path(c['records'])/'vision-native-display-camera-update-01';remote=Path(c['remoteRoot'])/records.name
     h.require(not records.exists(),'CAMERA_DISPLAY_ATTEMPT_EXISTS_RECONCILE');records.mkdir(mode=0o700)
