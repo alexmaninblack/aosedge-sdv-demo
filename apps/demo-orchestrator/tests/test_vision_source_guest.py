@@ -65,7 +65,7 @@ class VisionProjectionTests(unittest.TestCase):
         expected={Path('/persisted-enrollment'):('same',0o600),v.DROPIN:('dropin',0o644)}
         trust=Mock();trust.call.return_value='ActiveState=inactive\nJob=0\n'
         with patch.object(v,'first_install_state',return_value=('transaction','candidate')) as native, \
-                patch.object(v,'read',return_value='same'),patch.object(v.os.path,'lexists',return_value=False), \
+                patch.object(v,'read',side_effect=lambda p,m:json.dumps(dict(hasPrevious=False)) if p.name=='transaction.json' else 'same'),patch.object(v.os.path,'lexists',return_value=False), \
                 patch.object(v,'validate_material'),patch.object(v,'status',return_value={}):
             value=v.restore_initial_projection(dict(action='trust-restore'),trust,{}, {},expected)
         trust.write.assert_called_once_with(v.DROPIN,'dropin',0o644)
@@ -76,7 +76,7 @@ class VisionProjectionTests(unittest.TestCase):
         expected={Path('/persisted-enrollment'):('same',0o600),v.DROPIN:('dropin',0o644)}
         for material,exists in (('different',False),('same',True)):
             trust=Mock()
-            with patch.object(v,'first_install_state',return_value=('a','b')),patch.object(v,'read',return_value=material), \
+            with patch.object(v,'first_install_state',return_value=('a','b')),patch.object(v,'read',side_effect=lambda p,m:json.dumps(dict(hasPrevious=False)) if p.name=='transaction.json' else material), \
                     patch.object(v.os.path,'lexists',return_value=exists):
                 with self.assertRaises(ValueError):v.restore_initial_projection(dict(action='trust-restore'),trust,{}, {},expected)
             trust.call.assert_not_called();trust.write.assert_not_called()
@@ -85,7 +85,7 @@ class VisionProjectionTests(unittest.TestCase):
         trust=Mock();trust.call.return_value='ActiveState=inactive\nJob=0\n'
         expected={Path('/persisted-enrollment'):('same',0o600),v.DROPIN:('dropin',0o644)}
         with patch.object(v,'first_install_state',side_effect=[('a','b'),('changed','b')]), \
-                patch.object(v,'read',return_value='same'),patch.object(v.os.path,'lexists',return_value=False),patch.object(v,'validate_material'):
+                patch.object(v,'read',side_effect=lambda p,m:json.dumps(dict(hasPrevious=False)) if p.name=='transaction.json' else 'same'),patch.object(v.os.path,'lexists',return_value=False),patch.object(v,'validate_material'):
             with self.assertRaisesRegex(ValueError,'FIRST_INSTALL_STATE_CHANGED'):
                 v.restore_initial_projection(dict(action='trust-restore'),trust,{}, {},expected)
         trust.write.assert_not_called()

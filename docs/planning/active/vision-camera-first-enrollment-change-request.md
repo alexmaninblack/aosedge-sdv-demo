@@ -140,6 +140,20 @@ startup gate and is not silently substituted here.
 
 ## Required proof and preserved boundary
 
+For an already enrolled Camera replacement, the operator accepted a separate
+bounded extension on 2 November 2026. It does not relax the empty first-install
+predicate above. The
+[pending-replacement contract](../../../contracts/vision-vm/first-enrollment.v1.json)
+permits only `waiting-for-safe-stop` with a valid installed previous slot,
+matching native candidate/previous metadata and unchanged Source credentials.
+Only non-regressing public Source-generation bindings and the fixed volatile
+SM projection may be refreshed under a quiesced native writer. Source never
+edits the native transaction, installed record or slots; native SM alone checks
+physical Safe Stop and commits. Destructive phases, identity/key changes and
+partial enrollment remain denied. The live proof, signed host successor and
+full API/UI status are tracked in the
+[current recovery packet](vision-services-native-delivery.md#current-recovery-outcome-and-bounded-source-change-request).
+
 Prove the exact case reversibly on the retained successor, with intent before
 each action and rollback of any transient implementation. Add negative tests
 for previous deployment, destructive phase, different Unit/key, partial state

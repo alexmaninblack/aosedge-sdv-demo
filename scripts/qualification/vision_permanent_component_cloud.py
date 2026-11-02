@@ -13,6 +13,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import urllib.error
 
 ROOTFS='aos-vision-vm-1.0.0-main-qemuarm64-rootfs'
 CAMERA='aos-vision-vm-1.0.0-main-qemuarm64-camera-access'
@@ -113,10 +114,12 @@ def execute(r):
         and r['vehicles']['test']['nodeHardwareId']=='89273f164be04b22b4cb58d08533c8bc','SERVICES_TARGET_CHANGED')
     cloud=Cloud(dict(credential=r['oemCredential'],cloudDomain=r['cloudDomain'],ownerId=r['oemOwner']))
     action=r['action']
-    if action in ('status','preflight'):
+    require(action!='rollout','CAMPAIGNS_FORBIDDEN')
+    if action in ('status','preflight','automatic-redelivery'):
         # Native rootfs trial/apply reboots legitimately make this exact Unit
         # offline. Read-only observation keeps the full identity binding;
-        # every write still requires the ordinary Online scope below.
+        # ordinary writes require Online scope; exact automatic cohort re-entry
+        # independently requires the same provisioned Unit to be Offline.
         from aosedge_demo_orchestrator.vision_bootstrap import NODE_TYPE
         expected=r['vehicles']['test'];unit=cloud.unit(expected['unitId'],nodes=True)
         require(unit is not None and unit['system_uid']==expected['systemUid'] and unit['status']=='provisioned'
@@ -167,6 +170,11 @@ def execute(r):
         return dict(result,recipientScopeComplete=True,publicationCollision=False)
     require(component.get('title')==r['componentTitle'],'COMPONENT_TITLE_CHANGED')
     coverage=recipients(reads,r);require(coverage['complete'],'RECIPIENT_SCOPE_UNPROVEN')
+    if action=='automatic-redelivery':
+        require(observed['stage']=='READY','PUBLICATION_NOT_READY')
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from vision_automatic_delivery_cloud import execute as automatic
+        return automatic(cloud,r)
     if action=='upload':
         require(observed['stage']=='NOT_PUBLISHED' and not selected and not bundles,'PUBLICATION_EXISTS_RECONCILE')
         require(unit['components'] is not None and not any(v.get('pending_component') for v in unit['components']),'PENDING_COMPONENT_RECONCILE')
@@ -189,6 +197,7 @@ def execute(r):
 
 
 def main():
+    request={}
     try:
         sys.path.insert(0,sys.argv[1]);request=json.loads(sys.stdin.read(65537))
         with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):value=execute(request)
@@ -198,6 +207,21 @@ def main():
         value=str(error);location=traceback.extract_tb(error.__traceback__)[-1]
         result=dict(ok=False,reason=value if re.fullmatch(r'(VISION_|COMPONENT_|CLOUD_|OEM_)[A-Z0-9_:,.-]{1,160}',value) else type(error).__name__,
                     failureFile=Path(location.filename).name,failureLine=location.lineno)
+        if request.get('action') in ('send','rollout'):
+            current=error
+            for _ in range(5):
+                if isinstance(current,urllib.error.HTTPError) and current.code==400:
+                    try:
+                        raw=current.read(4097)
+                        if len(raw)<=4096:
+                            body=json.loads(raw)
+                            allowed=body if request.get('action')=='rollout' else {k:v for k,v in body.items() if k in ('detail','error','errors','message','update_component_ids','non_field_errors')}
+                            text=json.dumps(allowed)
+                            if not re.search(r'PRIVATE KEY|Bearer |password|eyJ[A-Za-z0-9_-]{20}',text,re.I):result['validation']=allowed
+                    except (ValueError,OSError):pass
+                    break
+                current=getattr(current,'__context__',None)
+                if current is None:break
     print(json.dumps(result),flush=True)
 
 
