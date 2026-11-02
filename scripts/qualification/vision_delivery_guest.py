@@ -21,7 +21,7 @@ def call(args):
     return subprocess.check_output(args,text=True,stderr=subprocess.DEVNULL,timeout=12)
 
 
-def snapshot():
+def snapshot(*,allow_pending=False):
     end=time.monotonic()+25
     while True:
         unit=dict(v.split('=',1) for v in call(['systemctl','show','aos-camera-access','-p','ActiveState','-p','Result','-p','NRestarts']).splitlines())
@@ -34,7 +34,8 @@ def snapshot():
            'runtimeId':'RuntimeId','preinstalled':'Preinstalled'}
     selected={key:installed[source] for key,source in names.items() if source in installed}
     assert selected and unit['ActiveState']=='active' and unit['Result']=='success' and unit['NRestarts']=='0','CAMERA_BASELINE_NOT_HEALTHY'
-    assert not (CAMERA/'state/transaction.json').exists(),'CAMERA_TRANSACTION_PENDING'
+    pending=(CAMERA/'state/transaction.json').exists()
+    assert not pending or allow_pending,'CAMERA_TRANSACTION_PENDING'
     assert call(['/usr/libexec/aos-camera-access-store-check','verify']).strip()=='Camera Access isolated component store is ready.'
     root_home=Path(pwd.getpwnam('root').pw_dir)
     # Resolve only public effective SSH paths; never read private key bytes.
@@ -64,7 +65,7 @@ def snapshot():
         rootfsVersion=Path('/etc/aos/version').read_text().strip(),camera=selected,
         cameraInstalledMetadataSha256=hashlib.sha256((CAMERA/'state/installed.json').read_bytes()).hexdigest(),
         cameraPayloadSha256=hashlib.sha256((CAMERA/'active/bin/camera-access').read_bytes()).hexdigest(),
-        cameraStoreUuid=roots,cameraUnit=unit,provisioned=Path('/var/aos/.provisionstate').exists(),
+        cameraStoreUuid=roots,cameraUnit=unit,cameraTransactionPending=pending,provisioned=Path('/var/aos/.provisionstate').exists(),
         enforcing=Path('/sys/fs/selinux/enforce').read_text().strip()=='1',
         markerPresent=MARKER.exists(),rootHomeMount=mount_for(root_home),
         authorizedKeysPresent=(root_home/'.ssh/authorized_keys').is_file(),

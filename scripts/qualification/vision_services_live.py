@@ -146,6 +146,14 @@ def worker(context):
             env=EnvironmentService(catalog=v.SignedVisionCatalog(bootstrap),vm_profile=v.VM_PROFILE);vm=VMService(env);app=DemoOrchestrator(environment_service=env,vm_service=vm)
             phase('normal-same-vm-start',lambda:vm.execute('start','test',timeout=150))
             current=json.loads((native/JOURNAL).read_bytes())['vehicles']['test'];command=ssh_command(access_path(native,'test'),current['sshPort'],8)
+            c['records']=str(records)
+            if c.get('recoveredRoot'):
+                import runpy
+                for name in ('vision_recovered_root_gate.py','vision_permanent_component_cloud.py'):
+                    require(hashlib.sha256((records/name).read_bytes()).hexdigest()==c['files'][name],'RECOVERED_ROOT_TOOL_CHANGED')
+                gate=runpy.run_path(str(records/'vision_recovered_root_gate.py'))['check']
+                phase('recovered-root6-cold-native-and-cloud-catalog',lambda:gate(native,current,c,
+                    bundle/'Contents/Resources/tooling/aosedge-sdv-demo/apps/demo-orchestrator/src',command))
             base=Path('/run/aos-vision-services-input-02')
             for name,pin in c['files'].items():require(hashlib.sha256((records/name).read_bytes()).hexdigest()==pin,'VISION_LIVE_INPUT_CHANGED')
             setup=subprocess.run(command,input='set -eu\ntest ! -e '+shlex.quote(str(base))+'\nmkdir -m 755 '+shlex.quote(str(base))+'\n',capture_output=True,text=True,timeout=15)
@@ -435,8 +443,9 @@ finally:
                     import runpy
                     visual=runpy.run_path(str(records/'vision_services_visual.py'),run_name='vision_visual_scenario')['visual']
                     phase('headed-vision-ui-loss-and-recovery',lambda:visual(app,env,records,c,observation,request))
-                    result.update(outcome='PASS_PERMANENT_VISION_API_AND_HEADED_BROWSER_UI',fullVisionE2E='ROOTFS_CLOUD_INVENTORY_DEFECT_OPEN',
-                        rootfsCloudInventory='KNOWN_OMISSION_NOT_PASSED');raise ConfigProofComplete
+                    result.update(outcome='PASS_PERMANENT_VISION_API_AND_HEADED_BROWSER_UI',
+                        fullVisionE2E='PASS_BOUNDED_RECOVERED_NATIVE_API_HEADED_UI' if c.get('recoveredRoot') else 'ROOTFS_CLOUD_INVENTORY_DEFECT_OPEN',
+                        rootfsCloudInventory='CONFIRMED_COLD_NATIVE_AND_CLOUD' if c.get('recoveredRoot') else 'KNOWN_OMISSION_NOT_PASSED');raise ConfigProofComplete
                 result['outcome']='PASS_NATIVE_TWO_SERVICE_CAMERA_CHARACTERIZATION_ONLY';result['fullVisionE2E']='PENDING_INDEPENDENT_SOTA_PERMANENT_IMAGE_AND_UI'
     except ConfigProofComplete:
         pass

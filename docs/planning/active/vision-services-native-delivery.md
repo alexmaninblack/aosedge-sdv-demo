@@ -4,7 +4,7 @@
 # Native Vision Services — V2/V3 Boundary Packet
 
 - Status: Accepted by the operator; implementation and same-VM verification authorized
-- Version: 0.7
+- Version: 0.9
 - Prepared: 2026-11-02
 - Owner: SDV Lab integration, Vision services and OEM platform
 - Parent: [Vision implementation plan](vision-pilot-single-node.md#v2-freeze-interfaces-and-update-the-design-chain)
@@ -495,7 +495,12 @@ repeat the short functional and headed UI loss/recovery scenario. The current
 data, stopped VM, recovery checkpoint, original image inputs and evidence are
 retained for that work.
 
-### Recovery continuation proposal — not yet authorized for execution
+### Recovery continuation — accepted 2 November 2026
+
+The operator explicitly accepted this packet: preserve the complete current
+disk, restore the same Vision VM from the proven checkpoint, reuse ready
+updates and run full API/headed UI. No new VM, Main/VDP/Brake/Tire mutation,
+CARLA/Factory rebuild or routine approval checkpoint is introduced.
 
 After transport on 2 November, all three SSD volumes and the same M4 are
 available. The integration branch remains at the recorded checkpoint; all five
@@ -511,8 +516,7 @@ the corrected explicit helper path passes its isolated-loader regression.
 
 The pinned native image-manager interface exposes ordinary download/install,
 status and removal; no separate catalog-repair operation was found in that
-interface. The proposed bounded fallback therefore needs **explicit operator
-acceptance of active-state rollback**, not an inference from a request to resume:
+interface. The operator's explicit active-state rollback authorization covers:
 
 1. Inventory current persistent data and space; retain a complete stopped copy
    of the current disk and journals for exact return. Keep the proven
@@ -538,11 +542,120 @@ acceptance of active-state rollback**, not an inference from a request to resume
    functional and three-view headed UI loss/recovery scenario, followed by
    normal shutdown and unchanged retained-instance checks.
 
-This proposal does not authorize a new VM, Unit retirement, current-disk
+This packet does not authorize a new VM, Unit retirement, current-disk
 replacement without preservation, Main/VDP/Brake/Tire changes, another image
 build or a public release. If the required active data cannot be reconciled
 without forbidden state edits, stop before the swap and use a separately
 supported native recovery procedure instead.
+
+The specialist offline VM owner changes only the exact VM's user-network
+restriction and checks SSH readiness without claiming DNS/Cloud readiness.
+It uses the normal owned launch and graceful stop, with no global networking
+change. Before online restart, exact old mutable cache directories are copied
+to the accepted CM/SM destinations, their originals retained, and closed
+compatibility links bridge those two old paths to the copied caches. This
+persists across the offline-to-online restart while keeping immutable `/etc`
+and policy bytes untouched. The `.6` successor uses the destinations directly.
+No database rows, application state, credentials or arbitrary path selection
+are part of that cache bridge.
+
+The restored factory `.5` Rootfs is preinstalled with its codename and empty
+manifest, not a downloaded CM item. Its empty CM Rootfs table is expected and
+must not be confused with the lost downloaded `.6` record. The recovery guard
+checks that exact preinstalled identity/version, Enforcing and read-only root;
+the final `.6` gate still requires the real native CM row and matching Cloud
+installed version.
+
+#### Automatic delivery for the retained Vision Test
+
+The operator clarified the delivery contract on 2 November: retain the
+existing automatic Test-group path, with no campaign, fleet rollout or
+additional account permission. Membership in the pinned validation-enabled
+group receives updates without an operator approval step. Missing fleet-batch
+permissions are not a prerequisite of this Test path. An earlier OEM `.6`
+verification-batch approval remains recorded in the original attempt; it is
+not a required operation of the automatic recovery scenario and is not
+repeated or silently undone.
+
+After restoring `.5`, read-only native inspection showed Camera `0.1.2` and
+the services in the received desired status, but no Rootfs `.6`. Thus the
+immediate blocker was Cloud desired-state selection, not a missing Rootfs
+download or a native permission to install it. Do not manufacture a blocked
+Unit or use the forced component-send endpoint for this condition.
+
+`vision-catalog-recovery-08` gracefully stops only the retained Vision VM,
+reconciles its Cloud Offline state, removes and immediately restores that same
+Unit's membership in the same existing automatic Test group, then starts it
+normally. This changes no group definition, Subject, Node, Unit provisioning,
+campaign, approval or account permission. The operation journals intent,
+restores exact membership on a failed leave sequence, refuses unknown-effect
+replay and independently verifies other Units' component/membership state.
+
+This bounded re-entry produced a fresh desired status containing the already
+published `.6`. Native download/install then committed the exact original
+manifest, and the real CM catalog and Cloud both reported `.6`. The source
+disk preservation and immutable image inputs are retained; nothing was
+rebuilt or re-uploaded. The recovery receipt requires normal shutdown and
+unchanged retained-instance journals. `vision_recovered_campaign.py` gates
+the subsequent same-store Camera proof and one fresh API/headed UI scenario
+on that successful receipt; it never automatically retries a failed stage.
+A separate cold native/Cloud gate precedes fresh functional and visual checks.
+
+#### Current recovery outcome and bounded Source change request
+
+Automatic Rootfs delivery and native/Cloud `.6` reconciliation passed in
+259.02 s, including normal offline/restart transitions and cleanup. Camera
+remains natively at `0.1.1`, with its existing `0.1.2` install-or-replace
+transaction waiting for real Safe Stop. No new Camera upload was performed.
+
+The first Camera continuation rejected any pending transaction before starting
+Source. The corrected scenario permits that intermediate fact only for the
+initial read; final acceptance still requires committed exact `0.1.2` bytes,
+no transaction, unchanged Camera store UUID and normal cleanup. Its original
+failure is preserved. The second continuation passed the initial native read
+and normal Source start, then failed Source enrollment. Read-only diagnosis
+independently reproduced `VISION_SOURCE_FIRST_INSTALL_STATE_REQUIRED`: the
+native transaction has `hasPrevious=true`, previous `0.1.1`, candidate `0.1.2`,
+the same component/Subject/runtime/instance, and phase `waiting-for-safe-stop`.
+No transaction/slot/database was edited. Both failed scenarios and the
+diagnostic ended with Source/VM stopped and retained journals unchanged.
+
+The original `first-enrollment.v1.json` contract deliberately permitted only
+the empty `0.1.0` first-install wait. Its first-install predicate remains
+unchanged; the operator accepted the separate enrolled-replacement extension
+below. Fresh API/UI acceptance has **not** passed after recovery.
+
+Bounded extension **accepted by the operator on 2 November 2026**; implementation
+and live acceptance remain gated separately:
+
+- Reconnect the same already enrolled Vision Source during a pending native
+  Camera replacement, only at `waiting-for-safe-stop` with `hasPrevious=true`.
+- Independently match installed/previous/candidate slot metadata and the same
+  component, Subject, runtime and instance; deny a destructive/unknown phase,
+  foreign identity, partial enrollment or changed CA/leaves/keys.
+- Permit only a non-regressing assignment-generation refresh in the two
+  existing public Source bindings and reconstruction of the fixed volatile
+  SM credential drop-in. Do not rotate credentials or grant new resources.
+- Quiesce the sole native SM writer, recheck captured preimages and the exact
+  native transaction, write only those Source-owned files, resume SM and prove
+  that Source did not modify native transaction/slot state. Native SM alone
+  still requires real Safe Stop and commits the update.
+- Prove the change transiently first, add positive/negative/repeat/restart
+  tests, then produce one signed host-tooling successor on SSD using existing
+  binaries/images. No CARLA/Factory rebuild, campaign or account-right change.
+  Repeat same-store Camera proof and fresh API/headed UI only after these gates.
+
+`vision-services-camera-recovery-03` passed the accepted extension transiently
+on the same VM in 82.32 s. Source authentication took 6.91 s; its fixed
+generation/volatile projection resumed native SM without changing persistent
+enrollment or the transaction at resume. Actual physical Safe Stop completed
+native Camera `0.1.2`; exact payload bytes, Camera-store UUID, existing
+persistence and Enforcing checks passed. No Cloud write or upload was issued.
+The original signed bundle was unchanged and the transient projection was
+removed. Source/VM shutdown and unchanged retained journals passed. The two
+product functions are AST-equal to that live-proven supplement in a local
+regression gate. Signed-host delivery and full API/headed UI remain separate
+gates; no permanent or full-run result is inferred from the transient proof.
 
 A valid absent lead is present=false with null distances. The current trusted
 vehicle geometry profile is unavailable, so a valid shadow plan is withheld;
