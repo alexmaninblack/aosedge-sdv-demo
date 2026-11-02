@@ -3,6 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Explicit M4 human review, operator-closed workspace; no acceptance PASS."""
 import argparse
+import base64
+import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,8 +16,110 @@ import sys
 import threading
 import time
 import traceback
+from uuid import uuid4
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import remote_harness as h
+
+
+def native_display_proof(app,native,records):
+    """Read real native frames, then independently inspect the actual AX view."""
+    from aosedge_demo_orchestrator.environment import JOURNAL
+    state=json.loads((native/JOURNAL).read_bytes());source=state['source'];runner=source['runnerCommand']
+    assignment=Path(runner[runner.index('--viss-assignment-socket')+1]);assets=app.source_service.driver.assets()
+    module_path=assets['runner'].parent/'native_vision_feed.py'
+    spec=importlib.util.spec_from_file_location('verified_native_display_read',module_path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    samples=[];seen=set();deadline=time.monotonic()+30
+    while time.monotonic()<deadline and len(seen)<8:
+        try:value=module.read(assignment,source['runId'])
+        except (OSError,ValueError):time.sleep(.23);continue
+        if value['state']=='AVAILABLE':
+            image=value['image'];raw=base64.b64decode(image['base64'],validate=True)
+            h.require(hashlib.sha256(raw).hexdigest()==image['sha256']==value['frame']['sha256']
+                and (image['width'],image['height'])==(1280,720) and 0<len(raw)<=1048576
+                and value['serviceVersions']==dict(perception='0.1.1',assessment='0.1.1'),'REVIEW_NATIVE_FRAME_ASSOCIATION_INVALID')
+            visual=value['visualization'];h.require(len(visual['path'])<=64 and len(visual['detections'])<=128,'REVIEW_NATIVE_OVERLAY_BOUND_INVALID')
+            seen.add(value['frame']['frame']);samples.append(dict(frame=value['frame']['frame'],ageMs=round(value['captureAgeMs'],1),
+                pathPoints=len(visual['path']),detections=len(visual['detections'])))
+        time.sleep(.2)
+    h.require(len(seen)>=8,'REVIEW_FRESH_NATIVE_DISPLAY_NOT_CONFIRMED')
+    h.atomic(records/'native-display-samples.json',dict(uniqueMatchedFrames=len(seen),samples=samples,pixelsPersisted=False))
+    executable=runner[runner.index('--keyboard-ui')+1];control=str(native/source['controlDirectory'])
+    pids=[pid for pid,args in app.source_service.driver.vm._processes() if args.startswith(executable+' ') and control in args]
+    h.require(len(pids)==1,'REVIEW_NATIVE_WINDOW_OWNER_NOT_UNIQUE')
+    script='''tell application "System Events"
+set p to first application process whose unix id is PID
+set ws to windows of p
+if (count ws) is not 1 then error "VISION_WINDOW_NOT_UNIQUE"
+set w to item 1 of ws
+if value of attribute "AXIdentifier" of w is not "driving.vision.window" then error "VISION_WINDOW_ID_INVALID"
+set es to entire contents of w
+set found to 0
+set freshCamera to false
+repeat with e in es
+set identity to ""
+try
+set identity to value of attribute "AXIdentifier" of e
+end try
+if identity is in {"vision.camera", "vision.tabs", "vision.layer.path", "vision.layer.objects"} then set found to found + 1
+if identity is in {"driving.scene.brake", "driving.scene.tire"} then error "HEALTH_SCENE_PRESENT"
+if identity is "vision.camera" then
+try
+set freshCamera to (value of attribute "AXDescription" of e is "Vision camera, original analyzed frame")
+end try
+end if
+end repeat
+if found is not 4 then error "VISION_NATIVE_CONTROLS_MISSING"
+if not freshCamera then return "WAITING_FOR_FRESH_NATIVE_CAMERA"
+return "NATIVE_VISION_AX_VERIFIED"
+end tell'''.replace('PID',str(pids[0]))
+    deadline=time.monotonic()+8
+    while True:
+        done=subprocess.run(['/usr/bin/osascript','-e',script],capture_output=True,text=True,timeout=15)
+        if done.stdout.strip()!='WAITING_FOR_FRESH_NATIVE_CAMERA' or time.monotonic()>=deadline:break
+        time.sleep(.15)
+    verified=done.returncode==0 and done.stdout.strip()=='NATIVE_VISION_AX_VERIFIED'
+    h.atomic(records/'native-ax-diagnostic.json',dict(exit=done.returncode,stdout=done.stdout[:256],diagnostic=done.stderr[:1800]))
+    result=dict(outcome='PASS_REAL_NATIVE_MATCHED_DISPLAY_READ_AND_AX' if verified else 'MATCHED_FRAMES_UI_VERIFICATION_INCOMPLETE',uniqueMatchedFrames=len(seen),samples=samples,
+        nativeWindowIdentityVerified=verified,exactNativeOwner=True,healthPackageChanged=False,modelAccuracyQualified=False,fullE2EQualified=False)
+    h.atomic(records/'native-display-proof.json',result);return result
+
+
+def native_visible_drive(app,native,records):
+    """Bounded real native buttons and physical verification; retain workspace."""
+    from aosedge_demo_orchestrator.environment import JOURNAL
+    from vision_visible_drive import press
+    source=json.loads((native/JOURNAL).read_bytes())['source'];runner=source['runnerCommand'];exe=runner[runner.index('--keyboard-ui')+1]
+    control=str(native/source['controlDirectory']);driver=app.source_service.driver
+    pids=[pid for pid,args in driver.vm._processes() if args.startswith(exe+' ') and control in args]
+    h.require(len(pids)==1,'REVIEW_DRIVE_NATIVE_OWNER_REQUIRED');pid=pids[0];attempted=False;samples=[]
+    def status():
+        current=json.loads((native/JOURNAL).read_bytes())['source'];h.require(current['runId']==source['runId'],'REVIEW_DRIVE_SOURCE_CHANGED')
+        result=driver.rpc(source,'status',str(uuid4()));h.require(result.get('fresh') and not result.get('held'),'REVIEW_DRIVE_FRESH_RELEASED_SOURCE_REQUIRED');return result['frame']
+    try:
+        frame=status();h.require(frame['activeMode'] in ('SAFE_STOP','MANUAL') and abs(frame['speedKmh'])<.5,'REVIEW_DRIVE_INITIAL_STOP_REQUIRED')
+        h.atomic(records/'visible-motion-intent.json',dict(action='driving.autopilot',attemptOnce=True,seconds=30,shadowOnly=True))
+        attempted=True;press(pid,'driving.autopilot');deadline=time.monotonic()+15
+        while True:
+            frame=status()
+            if frame['activeMode']=='AUTOPILOT' and frame['speedKmh']>1:break
+            h.require(time.monotonic()<deadline,'REVIEW_DRIVE_ACTUAL_MOTION_NOT_CONFIRMED');time.sleep(.2)
+        print(json.dumps(dict(state='VISIBLE_NATIVE_VISION_DRIVE',seconds=30,windowOwner='shared-native-presenter')),flush=True)
+        deadline=time.monotonic()+30
+        while time.monotonic()<deadline:
+            frame=status();h.require(frame['activeMode']=='AUTOPILOT','REVIEW_DRIVE_MODE_CHANGED')
+            view=app.source_service.observe(guest=False,timeout=5).get('vision') or {}
+            samples.append(dict(speedKmh=round(frame['speedKmh'],1),analysisState=view.get('state'),frame=view.get('frame')));time.sleep(.5)
+    finally:
+        if attempted:
+            press(pid,'driving.safe-stop');deadline=time.monotonic()+20
+            while True:
+                frame=status()
+                if frame['activeMode']=='SAFE_STOP' and abs(frame['speedKmh'])<=.5 and frame['brake']>=.99:break
+                h.require(time.monotonic()<deadline,'REVIEW_DRIVE_PHYSICAL_SAFE_STOP_NOT_CONFIRMED');time.sleep(.2)
+    result=dict(outcome='PASS_NATIVE_AUTOPILOT_AND_PHYSICAL_SAFE_STOP',shadowOnly=True,windowsRetained=True,
+        samples=samples,movingSamples=sum(s['speedKmh']>1 for s in samples),availableAnalysisSamples=sum(s['analysisState']=='AVAILABLE' for s in samples))
+    h.require(result['movingSamples']>=10 and result['availableAnalysisSamples']>=10,'REVIEW_DRIVE_FRESH_MOVING_ANALYSIS_NOT_CONFIRMED')
+    h.atomic(records/'visible-drive-proof.json',result);return result
 
 
 def worker(path):
@@ -45,6 +150,8 @@ def worker(path):
         h.require(hasattr(vision_presenter,'NATIVE_CSS'),'REVIEW_NATIVE_PRESENTER_HOST_UPDATE_REQUIRED')
         bootstrap=v.verify(bundle,c['main']['manifestSha256'])
         h.require(bootstrap.manifest_sha256==c['host']['manifestSha256'],'REVIEW_SIGNED_HOST_CHANGED')
+        if c.get('nativeDisplayPacket'):
+            h.require(v.SignedVisionCatalog(bootstrap).vision_native_display,'REVIEW_NATIVE_DISPLAY_PROFILE_REQUIRED')
         native=Path.home()/v.INSTANCE_NAME;s=json.loads((native/JOURNAL).read_bytes());i=s['vehicles']['test']
         h.require(i['unitId']=='af6d074a-6ce1-49ba-b613-0476e7b6d1b5' and i['localVmId']=='89273f16-4be0-4b22-b4cb-58d08533c8bc'
             and i['runtime']['state']==s['source']['state']=='STOPPED' and not s['source'].get('operation'),'REVIEW_IDLE_SAME_VISION_REQUIRED')
@@ -76,6 +183,10 @@ def worker(path):
             h.atomic(root/'workspace.json',layout)
             h.require(layout['state']=='PLACED_AWAITING_VISUAL_REVIEW' and not layout['problems']
                 and layout['zOrder']['state']=='VERIFIED','REVIEW_SHARED_PRESENTER_WORKSPACE_INCOMPLETE')
+            if c.get('nativeDisplayPacket'):
+                proof=stage('real-matched-native-camera-and-window-proof',lambda:native_display_proof(app,native,root))
+                if proof['nativeWindowIdentityVerified']:stage('visible-native-autopilot-and-safe-stop',lambda:native_visible_drive(app,native,root))
+                else:print(json.dumps(dict(state='HUMAN_REVIEW_RETAINED_UI_AUTOMATION_INCOMPLETE',acceptanceClaimed=False)),flush=True)
             ready=dict(state='READY_FOR_HUMAN_VISUAL_REVIEW',headed=True,tabs=['Overview','Perception','Assessment'],
                 nativeResultsAvailable=True,cameraIngressRunning=True,carlaStarted=True,acceptanceClaimed=False,
                 securityGate='OPEN_PREVIOUS_UI_AVC',holdSeconds=None,ownerPid=os.getpid(),windowOwner='shared-native-presenter')
@@ -104,18 +215,28 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
-    c=configuration(a.config);records=Path(c['records'])/('vision-native-driving-review-01' if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    c=configuration(a.config);records=Path(c['records'])/(('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
+    if a.case_number>1:
+        previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
+        h.require(a.native_display and previous['outcome']=='NOT_COMPLETE' and previous.get('code')=='REVIEW_NATIVE_AX_NOT_CONFIRMED'
+            and all(previous['cleanup'].values()),'REVIEW_PREVIOUS_FAILURE_NOT_RECONCILED')
     h.require(not records.exists(),'REVIEW_CASE_EXISTS_RECONCILE');records.mkdir(mode=0o700)
     here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-08' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    if a.native_display:files.append(here/'vision_visible_drive.py')
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-09' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
+    if a.native_display:
+        receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
+        h.require(camera['outcome']=='PASS_SAME_VISION_NATIVE_CAMERA_013_UPDATE' and camera['dataPreserved']
+            and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
+        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt))
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
