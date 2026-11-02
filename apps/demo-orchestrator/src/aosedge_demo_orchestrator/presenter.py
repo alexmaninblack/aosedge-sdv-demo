@@ -11,6 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from uuid import uuid4
 
 from .api import execute_operation
 from .status import project_root, now
@@ -328,11 +329,17 @@ def read_snapshot():
                           state="NOT_REQUESTED") for name, profile in snapshot["cloud"].items()})
 
 
-def client_state(root, native):
+def client_state(root, native, *, readonly_epoch=None):
     """Small local build identity; never consult a VM or Cloud for refresh."""
     index = root / "index.html"
     if index.is_symlink() or index.stat().st_size > 1_048_576:
         raise ValueError("PRESENTER_ENTRY_INVALID")
+    if readonly_epoch is not None:
+        # Public UI generation only, not a Cloud/VM/session authority. The
+        # caller grants it only to the closed mutation-free Vision server.
+        if native is not None or not isinstance(readonly_epoch,str) or not re.fullmatch(r'ui_[0-9a-f]{32}',readonly_epoch):
+            raise ValueError('PRESENTER_READ_ONLY_GENERATION_INVALID')
+        return dict(buildId=hashlib.sha256(index.read_bytes()).hexdigest(),sessionId=readonly_epoch,canReload=True)
     code, session = native.call() if native else (503, {})
     return dict(buildId=hashlib.sha256(index.read_bytes()).hexdigest(),
                 sessionId=session.get("sessionId") if code == 200 else None,
@@ -349,6 +356,7 @@ def make_server(static_root, address=ADDRESS, reader=read_snapshot, native=None,
     cloud_reader = StudioCloudReader()
     from .browser_projection import BrowserProjection
     projection = BrowserProjection()
+    readonly_epoch='ui_'+uuid4().hex if vision_only else None
     platform_reader = platform_reader or cloud_reader
     platform_lock = threading.Lock()
     platform_result = None
@@ -415,7 +423,7 @@ def make_server(static_root, address=ADDRESS, reader=read_snapshot, native=None,
                 return
             if self.path == "/api/presenter/client-state":
                 try:
-                    self.reply_json(200, client_state(root, native))
+                    self.reply_json(200, client_state(root, native, readonly_epoch=readonly_epoch))
                 except Exception:
                     self.reply(503, b'{"error":"CLIENT_STATE_UNAVAILABLE"}')
                 return

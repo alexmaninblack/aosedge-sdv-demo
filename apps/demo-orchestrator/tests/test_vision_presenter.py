@@ -12,6 +12,37 @@ from aosedge_demo_orchestrator import vision_presenter as p,vision_observation a
 
 
 class VisionPresenterTests(unittest.TestCase):
+    def test_read_only_refresh_generation_is_stable_and_has_no_native_authority(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);assets=p.assets(root/'view');epochs=[]
+            with patch.object(presenter,'StudioCloudReader') as cloud:
+                cloud.return_value.application.environment_service.root=root
+                for _ in range(2):
+                    server=presenter.make_server(assets,address=('127.0.0.1',0),reader=lambda:dict(profile='vision'),vision_only=True)
+                    thread=threading.Thread(target=server.serve_forever);thread.start()
+                    try:
+                        base='http://127.0.0.1:'+str(server.server_port)
+                        values=[json.load(urlopen(base+'/api/presenter/client-state')) for _ in range(2)]
+                        self.assertEqual(values[0],values[1]);self.assertTrue(values[0]['canReload'])
+                        self.assertEqual(set(values[0]),{'buildId','sessionId','canReload'})
+                        self.assertRegex(values[0]['sessionId'],r'^ui_[0-9a-f]{32}$');epochs.append(values[0]['sessionId'])
+                        with self.assertRaises(HTTPError) as error:urlopen(Request(base+'/api/presenter/operations',data=b'{}',method='POST'))
+                        self.assertEqual(error.exception.code,405)
+                        with self.assertRaises(HTTPError) as error:urlopen(Request(base+'/api/presenter/client-state',headers={'Host':'foreign.example'}))
+                        self.assertEqual(error.exception.code,403)
+                    finally:server.shutdown();thread.join();server.server_close()
+                cloud.return_value.assert_not_called()
+            self.assertNotEqual(epochs[0],epochs[1])
+            self.assertFalse(presenter.client_state(assets,None)['canReload'])
+            with self.assertRaisesRegex(ValueError,'GENERATION_INVALID'):presenter.client_state(assets,Mock(),readonly_epoch=epochs[0])
+            with self.assertRaisesRegex(ValueError,'GENERATION_INVALID'):presenter.client_state(assets,None,readonly_epoch='untrusted')
+
+    def test_review_serves_page_before_source_can_restore_native_windows(self):
+        source=(Path(__file__).resolve().parents[3]/'scripts/qualification/vision_services_review.py').read_text()
+        start=source.index("stage('visible-carla-and-driving-control-start'")
+        self.assertLess(source.index('server=presenter.make_server('),start)
+        self.assertLess(source.index("stage('presenter-page-ready-before-native-windows'"),start)
+
     def test_native_shell_uses_the_existing_presenter_hash_routes(self):
         self.assertIn('#native-(header|browser)',p.JS)
         self.assertIn('document.body.dataset.native=nativePart[1]',p.JS)
