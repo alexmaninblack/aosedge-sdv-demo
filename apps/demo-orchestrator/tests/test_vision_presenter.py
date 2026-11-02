@@ -12,6 +12,22 @@ from aosedge_demo_orchestrator import vision_presenter as p,vision_observation a
 
 
 class VisionPresenterTests(unittest.TestCase):
+    def test_native_shell_uses_the_existing_presenter_hash_routes(self):
+        self.assertIn('#native-(header|browser)',p.JS)
+        self.assertIn('document.body.dataset.native=nativePart[1]',p.JS)
+        self.assertIn('body[data-native="header"] main',p.CSS)
+        self.assertIn('body[data-native="browser"] header{display:none}',p.CSS)
+        self.assertNotIn('window.moveTo',p.JS)
+        self.assertNotIn('window.resizeTo',p.JS)
+
+    def test_manual_review_uses_shared_owner_not_a_parallel_browser_layout(self):
+        source=(Path(__file__).resolve().parents[3]/'scripts/qualification/vision_services_review.py').read_text()
+        self.assertIn("WorkspaceService(env,app.source_service.driver)",source)
+        self.assertIn("workspace.execute('restore')",source)
+        self.assertIn("workspace.execute('restore',recovery=True)",source)
+        self.assertNotIn('vision_services_browser.cjs',source)
+        self.assertNotIn('launchPersistentContext',source)
+
     def source(self):
         source=Mock();source.root=Path('/fixture/SDV-Vision-Camera-Image-Lab-Data');return source
 

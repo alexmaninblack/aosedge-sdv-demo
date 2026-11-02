@@ -243,8 +243,9 @@ class Transaction:
         facts['scopedAvcs']=[row[:1800] for row in raw.decode(errors='replace').splitlines() if 'avc:' in row and ('vision_exchange' in row or 'camera_ingress_t' in row)]
         # Native owner/application denials are a separate functional gate, not
         # silently covered by a broker-only empty AVC filter.
-        facts['nativeScopedAvcCount']=sum('avc:' in row and any(tag in row for tag in
-            ('container_engine_t','comm="aos_sm_app"','comm="aos_cm_app"','vision-services/sm-images')) for row in raw.decode(errors='replace').splitlines())
+        facts['nativeScopedAvcs']=[row[:1800] for row in raw.decode(errors='replace').splitlines() if 'avc:' in row and any(tag in row for tag in
+            ('container_engine_t','comm="aos_sm_app"','comm="aos_cm_app"','vision-services/sm-images'))]
+        facts['nativeScopedAvcCount']=len(facts['nativeScopedAvcs'])
         return facts
 
     def storage(self):

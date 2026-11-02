@@ -167,6 +167,31 @@ class BootstrapTests(unittest.TestCase):
         row.update(bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest());self.save()
         with self.assertRaisesRegex(ImageError,'HOST_DESCRIPTOR_INVALID'):v.verify(self.bundle,BASE)
 
+    def test_native_display_requires_its_sealed_composition_and_exact_contract(self):
+        descriptor=self.host_extension()
+        base=SimpleNamespace(**{n:self.root/n for n in ('root','workspace','project','input_root','input_project')})
+        self.assertFalse(v.SignedVisionCatalog(v.verify(self.bundle,BASE),base).vision_native_display)
+        raw=b'{"unit":"native display contract fixture"}'
+        additions={v.HOST_VISION_KEYBOARD:b'fixture executable',v.HOST_VISION_APP+'/Contents/Info.plist':plistlib.dumps(dict(
+            CFBundleIdentifier='org.aosedge.sdvlab.driving-control.vision',CFBundleExecutable='VisionDrivingControl')),
+            v.HOST_PREFIX+'tools/native_vision_feed.py':b'# fixture feed',
+            'tooling/aosedge-sdv-demo/contracts/vision-vm/native-display.v1.json':raw}
+        for name,data in additions.items():
+            path=self.resources/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data);path.chmod(0o555 if name==v.HOST_VISION_KEYBOARD else 0o444)
+            self.manifest['files'].append(dict(path=name,bytes=len(data),sha256=hashlib.sha256(data).hexdigest()))
+        descriptor.update(kind='signed-vision-display-host',rootfsVersion='6.1.1-vision-camera.6',cameraVersion='0.1.3',
+            exchangeScopes=['vision-context-read','vision-assessment-publish'],nativeDisplayContractSha256=hashlib.sha256(raw).hexdigest())
+        descriptor['sources']['services']='e'*40
+        descriptor['assets'].update(keyboard=v.HOST_VISION_KEYBOARD,**{'keyboard-app':v.HOST_VISION_APP})
+        def replace():
+            raw=json.dumps(descriptor).encode();p=self.resources/v.HOST_DESCRIPTOR;p.chmod(0o644);p.write_bytes(raw);p.chmod(0o444)
+            row=next(r for r in self.manifest['files'] if r['path']==v.HOST_DESCRIPTOR);row.update(bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest());self.save()
+        replace();catalog=v.SignedVisionCatalog(v.verify(self.bundle,BASE),base)
+        self.assertTrue(catalog.vision_native_display);self.assertEqual(catalog.source_assets()['keyboard'],self.resources/v.HOST_VISION_KEYBOARD)
+        self.assertEqual(catalog.vision_exchange_scopes,('vision-context-read','vision-assessment-publish'))
+        descriptor['nativeDisplayContractSha256']='f'*64;replace()
+        with self.assertRaisesRegex(ImageError,'NATIVE_DISPLAY_CONTRACT'):v.verify(self.bundle,BASE)
+
     def test_host_resources_without_the_closed_descriptor_fail(self):
         self.host_extension()
         (self.resources/v.HOST_DESCRIPTOR).unlink()

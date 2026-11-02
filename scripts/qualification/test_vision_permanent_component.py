@@ -36,6 +36,15 @@ class PermanentComponentTests(unittest.TestCase):
             self.assertEqual(new['items'][0]['version'],version)
             self.assertEqual(delivery.configuration(kind)['items'][0]['version'],delivery.VERSIONS[kind])
 
+    def test_native_display_successor_is_camera_only_and_preserves_legacy_versions(self):
+        from aos_signer.cloud_common.schemas.v2.cloud_income import AosUploadMetaConfig
+        config=delivery.configuration(delivery.CAMERA,services_packet=True,native_display_packet=True)
+        AosUploadMetaConfig.model_validate(config)
+        self.assertEqual(config['items'][0]['version'],'0.1.3')
+        self.assertEqual(delivery.configuration(delivery.CAMERA,services_packet=True)['items'][0]['version'],'0.1.2')
+        with self.assertRaises(ValueError):delivery.configuration(delivery.ROOTFS,services_packet=True,native_display_packet=True)
+        with self.assertRaises(ValueError):delivery.configuration(delivery.CAMERA,native_display_packet=True)
+
     def test_streaming_rootfs_signature_and_payload_binding(self):
         import jwt
         from cryptography import x509

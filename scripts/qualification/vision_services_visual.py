@@ -51,7 +51,9 @@ def visual(app,env,records,c,observation,guest_request):
         require(after['state']=='AVAILABLE' and after['reference']!=before['reference'],'API_FRESH_RECOVERY_NOT_CONFIRMED')
         require(all(after_native[name]['pid']==row['pid'] for name,row in before_native.items()),'UI_INPUT_LOSS_RESTARTED_NATIVE_APP')
         facts['nativePidsUnchanged']=True
-        security=guest_request('OBSERVE');require(not security['scopedAvcs'] and security['nativeScopedAvcCount']==0,'PERMANENT_UI_FUNCTIONAL_AVC')
+        security=guest_request('OBSERVE')
+        audit=records/'native-security-after-ui.json';audit.write_text(json.dumps(security,indent=2)+'\n');audit.chmod(0o600)
+        require(not security['scopedAvcs'] and security['nativeScopedAvcCount']==0,'PERMANENT_UI_FUNCTIONAL_AVC')
         facts['freshScopedAvcs']=0
         (root/'checkpoint.json').write_text(json.dumps(facts,indent=2)+'\n')
     finally:

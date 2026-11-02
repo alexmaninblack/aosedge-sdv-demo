@@ -8,6 +8,7 @@
 - Prepared: 2026-11-02
 - Owner: SDV Lab integration, Vision services and OEM platform
 - Parent: [Vision implementation plan](vision-pilot-single-node.md#v2-freeze-interfaces-and-update-the-design-chain)
+- Native control composition: [Health/Vision separation and matched camera overlays](vision-driving-control.md)
 - Accepted basis: [ADR 0019](../../architecture/decisions/0019-vision-pilot-single-node-lab.md),
   [Camera requirements](../../requirements/components/camera-access.md) and
   [permanent Camera acceptance](vision-ingress-permanent-delivery.md#permanent-ingress-acceptance-result)
@@ -296,6 +297,17 @@ projection remains opaque; full associations stay server-side/native.
 7. Add matched native/Presenter screens and run visible semantic UI tests only
    after API/native gates. Finish with owned Source/CARLA/VM/helper shutdown,
    released listeners and unchanged retained journals. Keep data and evidence.
+
+Visible Vision review uses the **same native Presenter workspace owner** as
+the Brake/Tire demo: shared full-width header, CARLA upper left, combined
+Driving Control/telemetry lower left and the Vision content pane on the right.
+Reuse `WorkspaceService.restore`, its existing geometry and bounded display
+recovery; do not create a second window-layout helper or use a separate Chrome
+window as the operator's workspace. The Vision client supports the existing
+`#native-header` and `#native-browser` embeddings without adding browser mutation
+routes or authority. Readiness requires observed window rectangles and verified
+stacking, not merely process startup. Browser-only semantic tests remain a
+separate coverage claim from human review of the native workspace.
 
 No implementation gate is claimed passed by accepting this packet. Acceptance
 closes the design choices, not a failing security check, an unmeasured artifact

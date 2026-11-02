@@ -78,6 +78,7 @@ def assemble(factory, camera_payload, base_manifest, platform_revision, identity
         contents=bundle/'Contents'
         model.require(services_candidate is None or ingress_candidate is None,'HOST_CANDIDATE_MODE_AMBIGUOUS')
         services=services_candidate is not None
+        display=services and host_version=='0.6.6'
         model.require(not services or re.fullmatch(r'0\.6\.(?:0|[1-9][0-9]*)',host_version),'HOST_VERSION_INVALID')
         (contents/'Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier=model.IDENTIFIER,
             CFBundleName='AosEdge Vision Bootstrap',CFBundlePackageType='BNDL',CFBundleVersion=host_version if services else '0.5.0')))
@@ -117,6 +118,11 @@ def assemble(factory, camera_payload, base_manifest, platform_revision, identity
                     and manifest['contractSha256']==digest(ROOT/'contracts/vision-vm/services.v1.json')
                     and manifest['allocationSha256']==digest(ROOT/'contracts/vision-vm/services-allocation.v1.json'),
                     'HOST_SERVICES_PREREQUISITES_MISMATCH')
+                if display:
+                    model.require(observed.get('nativeDisplayUnitsPassed') is True
+                        and manifest.get('nativeDisplayContractSha256')==digest(ROOT/'contracts/vision-vm/native-display.v1.json')
+                        and manifest.get('nativeUiReceiptSha256')==digest(candidate/'native-ui-build.json'),
+                        'HOST_NATIVE_DISPLAY_PREREQUISITES_MISMATCH')
             else:
                 model.require(observed['outcome']=='PASS_TRANSIENT_NATIVE_STORE_INGRESS_POLICY'
                               and all(observed['cleanup'].values()),'HOST_NATIVE_PROOF_MISMATCH')
@@ -129,7 +135,7 @@ def assemble(factory, camera_payload, base_manifest, platform_revision, identity
                 model.require(not path.is_symlink() and path.is_file() and path.stat().st_size==row['bytes']
                               and digest(path)==row['sha256'],'HOST_INPUT_CHANGED')
                 destination=host/name;destination.parent.mkdir(parents=True,exist_ok=True)
-                shutil.copyfile(path,destination);destination.chmod(0o644 if name.startswith('tools/') else 0o755)
+                shutil.copyfile(path,destination);destination.chmod(0o755 if name=='native/carla-ego-runtime' or name.endswith(('.dylib','/MacOS/VisionDrivingControl')) else 0o644)
             for name in ('native/lib/libcrypto.3.dylib','native/lib/libssl.3.dylib','native/carla-ego-runtime'):
                 path=host/name
                 dependencies=subprocess.check_output(['/usr/bin/otool','-L',str(path)],text=True)
@@ -140,13 +146,25 @@ def assemble(factory, camera_payload, base_manifest, platform_revision, identity
                     '=anchor apple generic and certificate leaf[subject.OU] = "'+model.TEAM+'"',str(path)],capture_output=True,timeout=20)
                 model.require(done.returncode==0,'HOST_NATIVE_SIGNATURE_INVALID')
                 path.chmod(0o555)
-            descriptor=dict(schemaVersion=1,kind='signed-vision-services-host' if services else 'signed-vision-ingress-host',profile=model.PROFILE,
-                baseProgramManifestSha256=base_manifest,rootfsVersion='6.1.1-vision-camera.6' if services else '6.1.1-vision-camera.5',cameraVersion='0.1.2' if services else '0.1.1',
+            if display:
+                app=host/'native/DrivingControlVision.app'
+                done=subprocess.run(['/usr/bin/codesign','--force','--sign',identity,'--timestamp=none',str(app)],capture_output=True,timeout=120)
+                model.require(done.returncode==0,'HOST_VISION_APP_SIGNING_FAILED')
+                done=subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict','-R',
+                    '=identifier "org.aosedge.sdvlab.driving-control.vision" and anchor apple generic and certificate leaf[subject.OU] = "'+model.TEAM+'"',str(app)],capture_output=True,timeout=20)
+                model.require(done.returncode==0,'HOST_VISION_APP_SIGNATURE_INVALID')
+                for path in app.rglob('*'):
+                    if path.is_file():path.chmod(0o555 if path.name=='VisionDrivingControl' else 0o444)
+            descriptor=dict(schemaVersion=1,kind='signed-vision-display-host' if display else 'signed-vision-services-host' if services else 'signed-vision-ingress-host',profile=model.PROFILE,
+                baseProgramManifestSha256=base_manifest,rootfsVersion='6.1.1-vision-camera.6' if services else '6.1.1-vision-camera.5',cameraVersion='0.1.3' if display else '0.1.2' if services else '0.1.1',
                 sources=dict(integration=revision,platform=update_platform_revision,gateway=manifest['source']['gateway']),
                 assets=dict(runtime=model.HOST_RUNTIME,runner=model.HOST_RUNNER))
             if services:
                 descriptor['sources']['services']=manifest['source']['services']
                 descriptor['exchangeScopes']=['vision-context-read','vision-assessment-publish']
+            if display:
+                descriptor['nativeDisplayContractSha256']=manifest['nativeDisplayContractSha256']
+                descriptor['assets'].update(keyboard=model.HOST_VISION_KEYBOARD,**{'keyboard-app':model.HOST_VISION_APP})
             (host/'host-runtime.json').write_text(json.dumps(descriptor,indent=2)+'\n');(host/'host-runtime.json').chmod(0o444)
             for path in (host/'tools').rglob('*'):
                 if path.is_file():path.chmod(0o444)

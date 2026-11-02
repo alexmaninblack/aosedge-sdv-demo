@@ -12,7 +12,7 @@ import subprocess
 import time
 
 from native_bundle import BundleError, sha256
-from ui_helpers import PACKAGE, regular, tracked
+from ui_helpers import PACKAGE, regular, tracked, native_controller_sources
 from build_scratch import directory
 
 
@@ -33,11 +33,12 @@ def build(integration, gateway, node, output):
         raise BundleError('UI build disk reserve unavailable')
     web = integration / 'apps/presenter-ui'
     presenter = regular(integration, PACKAGE / 'native/PresenterWorkspace.swift')
-    keyboard = regular(gateway, Path('tools/KeyboardControl.swift'))
+    keyboards = native_controller_sources(gateway)
     info = regular(gateway, Path('tools/KeyboardControl-Info.plist'))
     # Include tracked web source/config/assets, not an old dist or node_modules.
     web_inputs = [regular(integration, p) for p in tracked(integration, 'apps/presenter-ui')]
-    sources = [presenter, keyboard, info, *web_inputs]
+    sources = [presenter, *keyboards, info, *web_inputs]
+    if (gateway/'tools/native_ui_sources.py').is_file():sources.append(regular(gateway,Path('tools/native_ui_sources.py')))
     hashes = {str(p): sha256(p) for p in sources}
     declared = json.loads((web / 'package.json').read_text())
     actual = subprocess.check_output([str(node), '--version'], text=True, timeout=10).strip()
@@ -78,7 +79,7 @@ def build(integration, gateway, node, output):
                   '-module-cache-path', scratch / 'swift-cache']
         run('presenter-build', [*common, presenter, '-o', output / 'native/Demo Presenter',
                                 '-framework', 'AppKit', '-framework', 'WebKit'])
-        run('controller-build', [*common, keyboard, '-o', app / 'Contents/MacOS/KeyboardControl',
+        run('controller-build', [*common, *keyboards, '-o', app / 'Contents/MacOS/KeyboardControl',
                                  '-framework', 'AppKit'])
         for name, target in [('presenter', output / 'native/Demo Presenter'), ('controller', app)]:
             run(name + '-sign', ['/usr/bin/codesign', '--force', '--sign', '-', target])

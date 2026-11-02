@@ -34,6 +34,8 @@ HOST_PREFIX = 'tooling/vision-host/'
 HOST_DESCRIPTOR = HOST_PREFIX+'host-runtime.json'
 HOST_RUNTIME = HOST_PREFIX+'native/carla-ego-runtime'
 HOST_RUNNER = HOST_PREFIX+'tools/run_m6_interactive.py'
+HOST_VISION_APP = HOST_PREFIX+'native/DrivingControlVision.app'
+HOST_VISION_KEYBOARD = HOST_VISION_APP+'/Contents/MacOS/VisionDrivingControl'
 
 
 def require(ok, code):
@@ -171,16 +173,24 @@ def _host_assets(bootstrap):
         return {}
     value=json.loads(meta.read_bytes(),object_pairs_hook=unique)
     envelope=json.loads((bootstrap.resources/'bootstrap.json').read_bytes(),object_pairs_hook=unique)
-    services=value.get('kind')=='signed-vision-services-host'
+    display=value.get('kind')=='signed-vision-display-host'
+    services=value.get('kind')=='signed-vision-services-host' or display
     fields={'schemaVersion','kind','profile','baseProgramManifestSha256','rootfsVersion','cameraVersion','sources','assets'}
     if services:fields.add('exchangeScopes')
+    if display:fields.add('nativeDisplayContractSha256')
+    assets=dict(runtime=HOST_RUNTIME,runner=HOST_RUNNER)
+    if display:assets.update(keyboard=HOST_VISION_KEYBOARD,**{'keyboard-app':HOST_VISION_APP})
     require(set(value)==fields
         and type(value['schemaVersion']) is int and value['schemaVersion']==1
-        and value['kind'] in ('signed-vision-ingress-host','signed-vision-services-host') and value['profile']==PROFILE
+        and value['kind'] in ('signed-vision-ingress-host','signed-vision-services-host','signed-vision-display-host') and value['profile']==PROFILE
         and value['baseProgramManifestSha256']==envelope['baseProgramManifestSha256']
         and value['rootfsVersion']==('6.1.1-vision-camera.6' if services else '6.1.1-vision-camera.5')
-        and value['cameraVersion']==('0.1.2' if services else '0.1.1')
-        and value['assets']==dict(runtime=HOST_RUNTIME,runner=HOST_RUNNER),'HOST_DESCRIPTOR_INVALID')
+        and value['cameraVersion']==('0.1.3' if display else '0.1.2' if services else '0.1.1')
+        and value['assets']==assets,'HOST_DESCRIPTOR_INVALID')
+    if display:
+        contract=bootstrap.resources/'tooling/aosedge-sdv-demo/contracts/vision-vm/native-display.v1.json'
+        require(contract in bootstrap.stamps and value['nativeDisplayContractSha256']==hashlib.sha256(contract.read_bytes()).hexdigest(),
+            'HOST_NATIVE_DISPLAY_CONTRACT_INVALID')
     sources=value['sources']
     require(set(sources)==({'integration','platform','gateway','services'} if services else {'integration','platform','gateway'})
         and all(isinstance(v,str) and REV.fullmatch(v) for v in sources.values())
@@ -190,7 +200,16 @@ def _host_assets(bootstrap):
                  HOST_PREFIX+'native/lib/libssl.3.dylib',HOST_PREFIX+'native/lib/libcrypto.3.dylib'):
         require(bootstrap.resources/name in bootstrap.stamps,'HOST_RESOURCE_MISSING')
     require(runtime.stat().st_mode&0o111,'HOST_RUNTIME_NOT_EXECUTABLE')
-    return dict(runtime=runtime,runner=bootstrap.resources/HOST_RUNNER)
+    result=dict(runtime=runtime,runner=bootstrap.resources/HOST_RUNNER)
+    if display:
+        for name in (HOST_VISION_KEYBOARD,HOST_VISION_APP+'/Contents/Info.plist',HOST_PREFIX+'tools/native_vision_feed.py'):
+            require(bootstrap.resources/name in bootstrap.stamps,'HOST_RESOURCE_MISSING')
+        app=bootstrap.resources/HOST_VISION_APP;info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+        require(info.get('CFBundleIdentifier')=='org.aosedge.sdvlab.driving-control.vision'
+            and info.get('CFBundleExecutable')=='VisionDrivingControl'
+            and (bootstrap.resources/HOST_VISION_KEYBOARD).stat().st_mode&0o111,'HOST_VISION_COMPOSITION_INVALID')
+        result.update(keyboard=bootstrap.resources/HOST_VISION_KEYBOARD,**{'keyboard-app':app})
+    return result
 
 
 class SignedVisionCatalog(ImageCatalog):
@@ -237,4 +256,10 @@ class SignedVisionCatalog(ImageCatalog):
         path=self.bootstrap.resources/HOST_DESCRIPTOR
         if path not in self.bootstrap.stamps:return ()
         value=json.loads(path.read_bytes(),object_pairs_hook=unique)
-        return tuple(value['exchangeScopes']) if value['kind']=='signed-vision-services-host' else ()
+        return tuple(value['exchangeScopes']) if value['kind'] in ('signed-vision-services-host','signed-vision-display-host') else ()
+
+    @property
+    def vision_native_display(self):
+        _host_assets(self.bootstrap)
+        path=self.bootstrap.resources/HOST_DESCRIPTOR
+        return path in self.bootstrap.stamps and json.loads(path.read_bytes(),object_pairs_hook=unique)['kind']=='signed-vision-display-host'
