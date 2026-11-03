@@ -6,8 +6,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import copy
 
 import vision_display_diagnostic as d
+from vision_services_review import extended_display_evidence
 
 
 class DisplayDiagnosticTests(unittest.TestCase):
@@ -15,7 +17,33 @@ class DisplayDiagnosticTests(unittest.TestCase):
         self.assertEqual(d.plan(2),(1200,[0,900],5))
         self.assertEqual(d.plan(1),(210,[30,110],1))
         self.assertEqual(d.plan(3),(1200,[0,900],5))
-        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(4)
+        self.assertEqual(d.plan(4),(3600,[0,900,1800,2700],5))
+        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(5)
+
+    def test_longer_diagnostic_requires_clean_full_non_reproduction_and_unchanged_signed_host(self):
+        fixture={'result.json':dict(outcome='DIAGNOSTIC_SESSION_ENDED',acceptanceClaimed=False,cleanup=dict(stopped=True)),
+            'collected-results.json':{'display-diagnostic-result.json':dict(seconds=1201,requiredObservationSeconds=1200,
+                feedLossObserved=False,acceptanceClaimed=False,fullSecurityQualified=False,sameOwners=True,
+                probes=[dict(proof=dict(outcome='PASS_REAL_NATIVE_MATCHED_DISPLAY_READ_AND_AX')) for _ in range(2)])},
+            'independent-stop.json':dict(sameUnit=True,sameVm=True,ownedCommandsAbsent=True,ownedNativeAbsent=True,
+                ownedQemuAbsent=True,diskPresent=True,sourceState='STOPPED',vmState='STOPPED',portsFree={'18080':True}),
+            'context.json':dict(host=dict(manifestSha256='same-host'))}
+        host=dict(manifestSha256='same-host',signatureVerified=True,retainedJournalsUnchanged=True)
+        for fault in (None,'short','cleanup','host','acceptance','probe'):
+            values=copy.deepcopy(fixture);receipt=dict(host)
+            if fault=='short':values['collected-results.json']['display-diagnostic-result.json']['seconds']=1199
+            if fault=='cleanup':values['independent-stop.json']['ownedNativeAbsent']=False
+            if fault=='host':receipt['manifestSha256']='changed-host'
+            if fault=='acceptance':values['result.json']['acceptanceClaimed']=True
+            if fault=='probe':values['collected-results.json']['display-diagnostic-result.json']['probes'][1]={'code':'FAILED'}
+            with tempfile.TemporaryDirectory() as name:
+                root=Path(name);previous=root/'vision-native-display-diagnostic-03';previous.mkdir()
+                delivery=root/'vision-services-host-14';delivery.mkdir()
+                for filename,value in values.items():(previous/filename).write_text(json.dumps(value))
+                (delivery/'result.json').write_text(json.dumps(receipt))
+                if fault:
+                    with self.assertRaisesRegex(ValueError,'EXTENDED_DISPLAY_DIAGNOSTIC_EVIDENCE_REQUIRED'):extended_display_evidence(root)
+                else:extended_display_evidence(root)
 
     def test_exit_evidence_projects_only_closed_diagnostics_from_existing_keyboard_log(self):
         with tempfile.TemporaryDirectory() as name:
