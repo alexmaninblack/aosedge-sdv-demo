@@ -4,7 +4,7 @@
 # Native Driving Control — Health and Vision Compositions
 
 - Status: Operator-approved implementation packet, 2026-11-02
-- Version: 0.4
+- Version: 0.5
 - Parent: [Native Vision services](vision-services-native-delivery.md)
 - Scope: the retained M4 Vision VM and host application; SSD builds only
 
@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.13 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.14 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -148,14 +148,52 @@ do not issue the next request immediately into the previous producer sleep.
 Continue counting the entire actual request/decode interval, producer write
 allowance and main-thread delivery delay against the unchanged one-second age.
 Late-frame regression covers both fresh delivery and deliberately delayed
-rejection. No age subtraction, queue, stale-image grace or lifecycle restart
-is added.
+rejection. No age subtraction, queue or stale-image grace is added.
 
 Terminal feed diagnostics use the runner's existing captured stderr only:
 closed stage names, bounded errno, child exit status/reason and terminal reader
 EOF/limit/framing. Emit no packet, image, identity, path or exception text, and
-add no file, browser field, listener or restart. These observations distinguish
+add no file, browser field or listener. These observations distinguish
 the cause of a lost display child; they do not make that loss acceptable.
+
+### Bounded display-channel recovery
+
+Accepted by the operator on 2026-11-03. This is a native read-only display
+lifecycle, not Source, camera admission, VM, model or control recovery.
+Driving Control Vision remains the only owner. A confirmed normal child exit
+with status 1 and the exact closed `WRITE_DEADLINE` diagnostic may recreate
+only that same signed helper/command and its pipes after the old owner exits.
+Unknown exits, protocol/limit/decoder errors, access failures, ordinary valid
+UNAVAILABLE packets and deliberate shutdown do not trigger automatic recovery.
+
+Allow three recovery attempts during this native selected-Source session,
+delayed 0.5, 2 and 5 seconds. Successful frames do not reset the budget. After
+exhaustion retain Camera unavailable; only the explicit native Reconnect camera
+action starts a new three-attempt series. It grants no Source selection or
+control authority. Close cancels delayed attempts and suppresses late callbacks.
+
+Immediately clear pixels/overlays on loss. Each attempt has fresh pipes and a
+local delivery generation; reject callbacks from previous generations and do
+not show a recovery frame older than or equal to the last displayed frame.
+Preserve the full request/decode/delivery age, 100-ms write allowance, one-second
+maximum age, five-Hz cadence and all memory/protocol bounds. Require actual old
+helper exit before launching another; uncertain cleanup fails closed.
+
+Use the existing fixed camera rectangle for Reconnecting camera and attempt
+count, and Camera unavailable plus the explicit reconnect button on exhaustion.
+Do not move/resize panels, switch tabs, steal focus or interrupt telemetry and
+driving controls. Presenter model/Source status is not relabelled as a display
+success. Record bounded recovery reasons/counts and transfer-stage timings in
+the existing log, never pixels, identities, credentials or raw exception text.
+
+First prove deterministic successful recovery, exhaustion/manual reset, no
+overlap, no recovery on protocol/ordinary unavailable/close, generation and
+frame replay rejection, bounded memory and unchanged Health controls. Then
+verify the real signed native application on M4. Keep fault-injection recovery
+proof separate from the uninterrupted three-hour run. Record every unexpected
+recovery there as a finding rather than a clean stability PASS. The original
+production scheduling/pipe-stall origin remains an independent investigation;
+recovery alone does not establish its correction.
 
 Readiness of a native-display Vision Source requires its exact Driving Control
 child, simulator and runner plus the existing fresh controller observation.
