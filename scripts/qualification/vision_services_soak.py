@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+"""Three-hour retained-Vision API/native-UI stability, then owner-loss negative."""
+import json
+from pathlib import Path
+import os
+import signal
+import subprocess
+import time
+from urllib.request import urlopen
+import remote_harness as h
+
+
+def owners(app,native,workspace):
+    from aosedge_demo_orchestrator.environment import JOURNAL
+    state=json.loads((native/JOURNAL).read_bytes());source=state['source'];driver=app.source_service.driver
+    found={key:driver.live_process(source[key]) for key in ('runnerCommand','simulatorCommand')}
+    found['drivingControl']=driver.vision_ui_process(source)
+    found['presenter']=driver.live_process(workspace.configuration()['presenterCommand'])
+    h.require(all(found.values()),'VISION_LIVE_OWNER_LOST')
+    return found
+
+
+def api():
+    with urlopen('http://127.0.0.1:18080/api/presenter/snapshot',timeout=8) as response:return json.load(response)
+
+
+def run(app,native,workspace,root,seconds):
+    from vision_presenter_page import prove as page_proof
+    from vision_native_controls import prove as native_proof
+    from vision_services_review import native_visible_drive,native_display_proof
+    h.require(seconds==10800,'VISION_SOAK_MUST_LAST_THREE_HOURS')
+    root=root/'stability-soak';root.mkdir(mode=0o700)
+    initial=owners(app,native,workspace)
+    crashes=Path.home()/'Library/Logs/DiagnosticReports'
+    before={p.name for p in crashes.glob('VisionDrivingControl-*.ips')}
+    began=time.monotonic();deadline=began+seconds;next_ui=began;next_drive=began+1800
+    next_progress=began;last_available=began;minimum_rss=maximum_rss=None;api_samples=available=0;ui_rounds=drive_rounds=0
+    with (root/'samples.jsonl').open('x') as log:
+        while True:
+            now=time.monotonic();elapsed=now-began
+            h.require(owners(app,native,workspace)==initial,'VISION_OWNER_RESTART_DURING_SOAK')
+            view=api();h.require(view.get('profile')=='vision' and view.get('source',{}).get('state')=='RUNNING','VISION_API_SOURCE_NOT_RUNNING')
+            vision=view.get('vision') or {};api_samples+=1
+            if vision.get('state')=='AVAILABLE':available+=1;last_available=now
+            h.require(now-last_available<60,'VISION_ANALYSIS_OUTAGE_DURING_SOAK')
+            h.require(not ({p.name for p in crashes.glob('VisionDrivingControl-*.ips')}-before),'VISION_NEW_NATIVE_CRASH_REPORT')
+            rss=int(subprocess.check_output(['/bin/ps','-p',str(initial['drivingControl']),'-o','rss='],text=True).strip())*1024
+            minimum_rss=rss if minimum_rss is None else min(minimum_rss,rss);maximum_rss=rss if maximum_rss is None else max(maximum_rss,rss)
+            h.require(rss<768*1024**2 and maximum_rss-minimum_rss<256*1024**2,'VISION_NATIVE_MEMORY_GROWTH')
+            sample=dict(elapsedSeconds=round(elapsed,1),analysisState=vision.get('state'),sourceState=view['source']['state'],nativeRssBytes=rss)
+            h.require(log.tell()<1048576,'VISION_SOAK_EVIDENCE_LIMIT');log.write(json.dumps(sample)+'\n');log.flush()
+            if now>=next_ui:
+                case=root/('ui-%02d'%ui_rounds);case.mkdir(mode=0o700)
+                page_proof(workspace,case);native_proof(initial['drivingControl'],case)
+                h.require(native_display_proof(app,native,case)['nativeWindowIdentityVerified'],'VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED')
+                ui_rounds+=1;next_ui=now+900
+            if now>=next_drive and now<deadline:
+                case=root/('drive-%02d'%drive_rounds);case.mkdir(mode=0o700)
+                native_visible_drive(app,native,case);drive_rounds+=1;next_drive=now+1800
+            progress=dict(state='SOAK_RUNNING',elapsedSeconds=round(time.monotonic()-began,1),requiredSeconds=seconds,
+                apiSamples=api_samples,availableSamples=available,uiRounds=ui_rounds,driveRounds=drive_rounds,nativeMaxRssBytes=maximum_rss,ownerPidsUnchanged=True)
+            h.atomic(root/'progress.json',progress)
+            if now>=next_progress:print(json.dumps(progress),flush=True);next_progress=now+60
+            if time.monotonic()>=deadline:break
+            time.sleep(min(5,max(0,deadline-time.monotonic())))
+    duration=time.monotonic()-began
+    h.require(duration>=seconds and api_samples>=1800 and available>=100 and ui_rounds>=12 and drive_rounds>=5,'VISION_SOAK_COVERAGE_INCOMPLETE')
+    # This follows the normal shared SIGTERM -> finish() -> Safe Stop/close
+    # path. It is deliberately after, not inside, the uninterrupted soak.
+    h.atomic(root/'owner-loss-intent.json',dict(action='normal-native-close',targetPid=initial['drivingControl'],attemptOnce=True))
+    h.require(owners(app,native,workspace)==initial,'VISION_OWNER_CHANGED_BEFORE_NEGATIVE')
+    os.kill(initial['drivingControl'],signal.SIGTERM)
+    until=time.monotonic()+30
+    while True:
+        snapshot=api()
+        if snapshot.get('source',{}).get('state')=='NOT_RUNNING' and snapshot.get('vision',{}).get('state')=='UNAVAILABLE':break
+        h.require(time.monotonic()<until,'VISION_OWNER_LOSS_NOT_PROJECTED');time.sleep(.3)
+    detected=False
+    try:owners(app,native,workspace)
+    except h.Error as error:detected=str(error)=='VISION_LIVE_OWNER_LOST'
+    h.require(detected,'VISION_REVIEW_OWNER_LOSS_NOT_DETECTED')
+    result=dict(outcome='PASS_RETAINED_VISION_THREE_HOUR_API_UI_SOAK_AND_OWNER_LOSS',actualSeconds=round(duration,2),requiredSeconds=seconds,
+        apiSamples=api_samples,availableSamples=available,uiRounds=ui_rounds,driveRounds=drive_rounds,
+        nativeMinRssBytes=minimum_rss,nativeMaxRssBytes=maximum_rss,ownerPidsUnchangedDuringSoak=True,newNativeCrashes=0,
+        nativeLossProjectedAsNotRunning=True,oldResultsCleared=True,reviewOwnerLossDetected=True,automaticRestart=False,
+        mainHealthChanged=False,fullSecurityQualified=False)
+    h.atomic(root/'result.json',result);return result

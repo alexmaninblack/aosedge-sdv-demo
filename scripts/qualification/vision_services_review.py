@@ -231,9 +231,15 @@ def worker(path):
                 nativeResultsAvailable=True,cameraIngressRunning=True,carlaStarted=True,acceptanceClaimed=False,
                 securityGate='OPEN_PREVIOUS_UI_AVC',holdSeconds=None,ownerPid=os.getpid(),windowOwner='shared-native-presenter')
             h.atomic(root/'ready.json',ready);print(json.dumps(ready),flush=True)
-            while not (root/'stop.request').exists():
-                h.require(app.source_service.driver.live_process(workspace.configuration()['presenterCommand']),'REVIEW_PRESENTER_CLOSED');time.sleep(.5)
-            out['outcome']='VISUAL_REVIEW_SESSION_ENDED';out['endedBy']='operator'
+            from vision_services_soak import owners
+            if c.get('stabilitySoakSeconds'):
+                from vision_services_soak import run as soak
+                out['stability']=stage('three-hour-api-native-ui-soak',lambda:soak(app,native,workspace,root,c['stabilitySoakSeconds']))
+                out['outcome']='PASS_RETAINED_VISION_API_UI_STABILITY'
+            else:
+                while not (root/'stop.request').exists():
+                    owners(app,native,workspace);time.sleep(2)
+                out['outcome']='VISUAL_REVIEW_SESSION_ENDED';out['endedBy']='operator'
     except Exception as error:
         value=str(error);out.update(code=value if value.isupper() and len(value)<180 else type(error).__name__,
             failureLine=traceback.extract_tb(error.__traceback__)[-1].lineno)
@@ -256,19 +262,23 @@ def worker(path):
             out['cleanup']['retainedJournalsUnchanged']=all((p/JOURNAL).read_bytes()==raw for p,raw in retained.items())
         if awake is not None:awake.terminate();awake.wait(timeout=5);out['cleanup']['awakeHelperStopped']=True
         out['seconds']=round(time.monotonic()-began,2);h.atomic(root/'result.json',out);print(json.dumps(out),flush=True)
-    return 0 if out['outcome']=='VISUAL_REVIEW_SESSION_ENDED' and all(out['cleanup'].values()) else 1
+    return 0 if out['outcome'] in ('VISUAL_REVIEW_SESSION_ENDED','PASS_RETAINED_VISION_API_UI_STABILITY') and all(out['cleanup'].values()) else 1
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
-    c=configuration(a.config);records=Path(c['records'])/(('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    if a.stability_soak:a.native_display=True
+    c=configuration(a.config);records=Path(c['records'])/('vision-native-stability-soak-01' if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
-    if a.case_number>1:
+    if a.stability_soak:
+        previous=json.loads((Path(c['records'])/'vision-native-driving-review-05/result.json').read_bytes())
+        h.require(all(previous['cleanup'].values()) and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED','REVIEW_PREVIOUS_SESSION_NOT_STOPPED')
+    elif a.case_number>1:
         previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
         h.require(a.native_display and all(previous['cleanup'].values()) and (
             previous['outcome']=='NOT_COMPLETE' and previous.get('code') in ('REVIEW_NATIVE_AX_NOT_CONFIRMED','PRESENTER_NATIVE_AX_READ_FAILED','PRESENTER_NATIVE_TAB_INPUT_FAILED','PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED')
@@ -277,14 +287,16 @@ def main():
     h.require(not records.exists(),'REVIEW_CASE_EXISTS_RECONCILE');records.mkdir(mode=0o700)
     here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
     files.append(here/'vision_presenter_page.py')
+    files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
         h.require(camera['outcome']=='PASS_SAME_VISION_NATIVE_CAMERA_013_UPDATE' and camera['dataPreserved']
             and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
-        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3)
+        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3 or a.stability_soak)
+    if a.stability_soak:context['stabilitySoakSeconds']=10800
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)

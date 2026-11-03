@@ -4,7 +4,7 @@
 # Native Driving Control — Health and Vision Compositions
 
 - Status: Operator-approved implementation packet, 2026-11-02
-- Version: 0.3
+- Version: 0.4
 - Parent: [Native Vision services](vision-services-native-delivery.md)
 - Scope: the retained M4 Vision VM and host application; SSD builds only
 
@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.9 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.10 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -127,3 +127,27 @@ An automated campaign still cleans up its owned processes. An explicitly
 requested human review is different: end timed driving in physical Safe Stop,
 but keep the native workspace until the operator ends review. Do not reuse the
 old one-hour automatic window/VM shutdown as the human-review policy.
+
+### Native text stability and live health
+
+Vision-only text uses concrete fixed-font CoreText attributes, bounded layout
+slots and main-thread drawing. It does not repeatedly bridge NSFont attributes
+through NSString drawing. This removes the observed constant-title crash path;
+the original intermittent internal font failure is not a deterministic unit
+reproduction. Keep this distinction in qualification evidence.
+
+Readiness of a native-display Vision Source requires its exact Driving Control
+child, simulator and runner plus the existing fresh controller observation.
+Read-only Presenter projects live readiness rather than a RUNNING journal flag;
+no new field, browser identity, lifecycle writer or automatic restart is added.
+Human review observes these owners as well as Presenter and fails closed on
+loss. A failed read must never retain old matched camera/analysis content.
+
+The authorized stability scenario lasts at least three hours, beyond the
+observed two-hour-21-minute crash interval. Retain the same Vision VM, Unit,
+disk and data; no service/rootfs rebuild or Cloud mutation. Exercise API
+observations, all three Presenter tabs, native Vision/Telemetry and Path/Objects
+controls, bounded real Autopilot/Safe Stop cycles and normal shutdown. Record
+actual duration, process identity, bounded memory, fresh/stale results, new
+crashes and independently verified cleanup. Keep an explicit negative owner-loss
+proof separate from the uninterrupted soak; do not call a shortened run PASS.
