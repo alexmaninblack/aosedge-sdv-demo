@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Real native Presenter content checks; no window owner, VM or Cloud actions."""
 import json
-import re
 import subprocess
 import time
 import remote_harness as h
 
 PLATFORM='Demo Presenter — Platform'
 HEADER='Demo Presenter — Header'
+ANALYSIS_STATES=frozenset(('AVAILABLE','WARMING','UNAVAILABLE','INCOMPATIBLE'))
 
 
 def inspect(pid):
@@ -65,11 +65,19 @@ def contains(view,window,words):
     return all(word in text for word in words)
 
 
+def analysis_state(view):
+    rows=view['text'][PLATFORM]
+    for index,text in enumerate(rows[:-1]):
+        if text=='Analysis' and rows[index+1] in ANALYSIS_STATES:return rows[index+1]
+    return None
+
+
 def await_content(pid,words=('Overview','Perception','Assessment'),timeout=18,expected_state=None,settle_seconds=0):
     began=time.monotonic();deadline=began+timeout
     while True:
         view=inspect(pid)
-        state_ok=expected_state is None or re.search(r'(?<![A-Z])'+re.escape(expected_state)+r'(?![A-Z])','\n'.join(view['text'][PLATFORM])) is not None
+        state=analysis_state(view)
+        state_ok=state in ANALYSIS_STATES if expected_state is None else state==expected_state
         if state_ok and contains(view,HEADER,('Vision Pilot',)) and contains(view,PLATFORM,words) and time.monotonic()-began>=settle_seconds:return view
         if time.monotonic()>=deadline:
             error=h.Error('PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED');error.native_diagnostic=view;raise error
@@ -115,12 +123,13 @@ def prove(workspace,records,label='native-page',expected_state='AVAILABLE'):
         # five-second idle check (HTTP deadline three seconds). Observe the
         # original page through that bounded startup window before dispatching
         # any tab input; never replay a click lost to initial adoption.
-        baseline=await_content(pid,('Overview','Perception','Assessment','Vision controller','Camera source'),expected_state=expected_state,settle_seconds=10)
+        baseline=await_content(pid,('Overview','Perception','Assessment','Vision controller','Camera source','Analysis'),expected_state=expected_state,settle_seconds=10)
         for name,words in (('Perception',('AutoSteer','AutoSpeed','AutoDrive')),('Assessment',('Assessment service','Result validity')),('Overview',('Interpreted road path','Lead vehicle'))):
             h.atomic(records/(label+'-'+name.lower()+'-intent.json'),dict(action='presenter-tab',tab=name,attemptOnce=True))
             press_tab(pid,name);states[name]=await_content(pid,words)
     except h.Error as error:
         h.atomic(records/(label+'-error.json'),dict(code=str(error),details=getattr(error,'native_diagnostic',{})));raise
     result=dict(outcome='PASS_NATIVE_PRESENTER_VISIBLE_CONTENT_AND_TABS',nativePresenterPid=pid,headerVisible=True,
-        platformDocumentVisible=True,tabsVerified=list(states),liveStatusVisible=True,windowOwner='shared-native-presenter')
+        platformDocumentVisible=True,tabsVerified=list(states),liveStatusVisible=True,observedAnalysisState=analysis_state(baseline),
+        requiredAnalysisState=expected_state,windowOwner='shared-native-presenter')
     h.atomic(records/(label+'-proof.json'),result);return result

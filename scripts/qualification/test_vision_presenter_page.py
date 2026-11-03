@@ -13,7 +13,7 @@ import vision_presenter_page as p
 
 
 def view(state='AVAILABLE',extra=()):
-    return dict(text={p.HEADER:['Vision Pilot'],p.PLATFORM:[state,'Overview','Perception','Assessment',*extra]},
+    return dict(text={p.HEADER:['Vision Pilot'],p.PLATFORM:['Analysis',state,'Overview','Perception','Assessment',*extra]},
                 webAreas={p.HEADER:1,p.PLATFORM:1})
 
 
@@ -22,6 +22,15 @@ class PresenterPageTests(unittest.TestCase):
         with patch.object(p,'inspect',return_value=view('UNAVAILABLE')),patch.object(p.time,'sleep'),patch.object(p.time,'monotonic',side_effect=itertools.count()):
             with self.assertRaisesRegex(h.Error,'VISIBLE_CONTENT_NOT_CONFIRMED'):
                 p.await_content(123,timeout=3,expected_state='AVAILABLE')
+
+    def test_truthful_unavailable_is_a_valid_navigation_screen(self):
+        with patch.object(p,'inspect',return_value=view('UNAVAILABLE')):
+            self.assertEqual(p.analysis_state(p.await_content(123,expected_state=None)),'UNAVAILABLE')
+
+    def test_unrelated_available_word_cannot_mask_a_missing_or_unknown_analysis_card(self):
+        for value in (view('UNKNOWN',extra=['AVAILABLE']),dict(text={p.HEADER:['Vision Pilot'],p.PLATFORM:['AVAILABLE','Overview','Perception','Assessment']},webAreas={})):
+            with patch.object(p,'inspect',return_value=value),patch.object(p.time,'sleep'),patch.object(p.time,'monotonic',side_effect=itertools.count()):
+                with self.assertRaisesRegex(h.Error,'VISIBLE_CONTENT_NOT_CONFIRMED'):p.await_content(123,timeout=3)
 
     def test_initial_native_adoption_is_observed_before_tab_inputs(self):
         clock=iter(range(100));reads=[]

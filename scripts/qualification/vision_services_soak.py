@@ -56,7 +56,10 @@ def run(app,native,workspace,root,seconds):
             h.require(log.tell()<1048576,'VISION_SOAK_EVIDENCE_LIMIT');log.write(json.dumps(sample)+'\n');log.flush()
             if now>=next_ui:
                 case=root/('ui-%02d'%ui_rounds);case.mkdir(mode=0o700)
-                page_proof(workspace,case);native_proof(initial['drivingControl'],case)
+                # Structure/navigation must also work while a truthful
+                # UNAVAILABLE/WARMING result is being displayed. Keep model
+                # availability/fresh-frame gates separate and unchanged.
+                page_proof(workspace,case,expected_state=None);native_proof(initial['drivingControl'],case)
                 h.require(native_display_proof(app,native,case)['nativeWindowIdentityVerified'],'VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED')
                 ui_rounds+=1;next_ui=now+900
             if now>=next_drive and now<deadline:
