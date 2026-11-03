@@ -78,7 +78,7 @@ def assemble(factory, camera_payload, base_manifest, platform_revision, identity
         contents=bundle/'Contents'
         model.require(services_candidate is None or ingress_candidate is None,'HOST_CANDIDATE_MODE_AMBIGUOUS')
         services=services_candidate is not None
-        display=services and host_version in ('0.6.6','0.6.7','0.6.8','0.6.9')
+        display=services and host_version in ('0.6.6','0.6.7','0.6.8','0.6.9','0.6.10')
         model.require(not services or re.fullmatch(r'0\.6\.(?:0|[1-9][0-9]*)',host_version),'HOST_VERSION_INVALID')
         (contents/'Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier=model.IDENTIFIER,
             CFBundleName='AosEdge Vision Bootstrap',CFBundlePackageType='BNDL',CFBundleVersion=host_version if services else '0.5.0')))

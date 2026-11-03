@@ -241,6 +241,10 @@ class SourceDriver:
             raise EnvironmentError("SIMULATION_NOT_RUNNING")
         if source["state"] != "RUNNING" or not self.live_process(source["runnerCommand"]):
             raise EnvironmentError("SIMULATION_NOT_READY")
+        if (state.get('vmProfile')=='aos-vision-main-qemuarm64-v1'
+                and getattr(self.vm.environment.catalog,'vision_native_display',False) is True
+                and not self.vision_ui_process(source)):
+            raise EnvironmentError("SIMULATION_NOT_READY")
         try:
             frame = self.rpc(source, "status", str(uuid4()))
             with socket.create_connection(("127.0.0.1", 16443), timeout=self.budget(.3)):
@@ -250,6 +254,19 @@ class SourceDriver:
             return frame
         except (OSError, ValueError):
             raise EnvironmentError("SIMULATION_NOT_READY") from None
+
+    def vision_ui_process(self, source):
+        """Exact retained native Vision child, never a process-name match."""
+        command=source.get('runnerCommand') or []
+        if command.count('--keyboard-ui')!=1:return None
+        index=command.index('--keyboard-ui')+1
+        if index>=len(command):return None
+        executable=command[index]
+        if Path(executable).name!='VisionDrivingControl':return None
+        control=str(self.root/source['controlDirectory'])
+        matches=[pid for pid,args in self.vm._processes() if args.startswith(executable+' ') and control in args]
+        if len(matches)>1:raise EnvironmentError('SOURCE_PROCESS_OWNER_AMBIGUOUS')
+        return matches[0] if matches else None
 
     def stop(self, source):
         for key in ("runnerCommand", "simulatorCommand"):

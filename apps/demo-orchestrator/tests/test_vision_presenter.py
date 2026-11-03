@@ -89,6 +89,17 @@ class VisionPresenterTests(unittest.TestCase):
             reader=p.VisionReader(prototype);reader();reader()
         self.assertEqual(factory.call_count,2);first.observe.assert_called_once();second.observe.assert_called_once()
 
+    def test_source_running_requires_live_readiness_not_only_a_running_journal(self):
+        source=self.source()
+        for observed in (dict(state='UNKNOWN',reason='SIMULATION_NOT_READY'),dict(state='SELECTED_NOT_PROBED',controller=dict(fresh=False))):
+            source.observe.return_value=observed
+            with patch.object(p,'read_json',return_value=self.state()):
+                result=p.VisionReader(source,lambda:source)()
+            self.assertEqual(result['source']['state'],'NOT_RUNNING');self.assertEqual(result['vision'],v.unavailable())
+        source.observe.return_value=dict(state='SELECTED_NOT_PROBED',controller=dict(fresh=True),vision=v.unavailable())
+        with patch.object(p,'read_json',return_value=self.state()):result=p.VisionReader(source,lambda:source)()
+        self.assertEqual(result['source']['state'],'RUNNING')
+
     def test_vision_http_has_no_mutation_or_main_cloud_routes(self):
         with tempfile.TemporaryDirectory() as directory:
             assets=p.assets(Path(directory)/'view')

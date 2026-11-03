@@ -23,14 +23,21 @@ class VisionReader:
     def __call__(self):
         state=read_json(self.root/JOURNAL);view=vision_observation.unavailable()
         source=state.get('source') or {};runtime=state['vehicles']['test'].get('runtime') or {}
+        source_state='STOPPED' if source.get('state')=='STOPPED' else 'NOT_RUNNING'
         if source.get('state')=='RUNNING' and runtime.get('state')=='RUNNING':
             # SourceDriver's temporary SSH session/deadline belong to one
             # invocation. Never share them across HTTP threads or API actions.
-            try:view=vision_observation.observation(self.source_factory().observe(guest=False,timeout=5).get('vision'))
+            try:
+                observed=self.source_factory().observe(guest=False,timeout=5)
+                controller=observed.get('controller') or {}
+                if (observed.get('state') in ('SELECTED_NOT_PROBED','RUNNING_UNASSIGNED')
+                        and controller.get('fresh') is True and not observed.get('reason')):
+                    source_state='RUNNING'
+                    view=vision_observation.observation(observed.get('vision'))
             except (OSError,ValueError):pass
         return dict(profile='vision',observedAt=now(),vision=view,
             controller=dict(state='RUNNING' if runtime.get('state')=='RUNNING' else 'STOPPED'),
-            source=dict(state='RUNNING' if source.get('state')=='RUNNING' else 'STOPPED'))
+            source=dict(state=source_state))
 
 
 def assets(root):
