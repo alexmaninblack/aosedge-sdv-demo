@@ -9,7 +9,7 @@ from unittest.mock import patch
 import copy
 
 import vision_display_diagnostic as d
-from vision_services_review import extended_display_evidence
+from vision_services_review import extended_display_evidence,freshness_diagnostic_evidence
 
 
 class DisplayDiagnosticTests(unittest.TestCase):
@@ -18,7 +18,44 @@ class DisplayDiagnosticTests(unittest.TestCase):
         self.assertEqual(d.plan(1),(210,[30,110],1))
         self.assertEqual(d.plan(3),(1200,[0,900],5))
         self.assertEqual(d.plan(4),(3600,[0,900,1800,2700],5))
-        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(5)
+        self.assertEqual(d.plan(5),(2100,[0,900,1800],5))
+        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(6)
+
+    def test_age_probe_projects_only_existing_age_elapsed_and_state_without_pixels_or_age_subtraction(self):
+        from unittest.mock import Mock
+        read=Mock(return_value=dict(state='AVAILABLE',captureAgeMs=930,sourceId='PRIVATE',image={'base64':'PRIVATE'}))
+        ticks=iter([0,.02,1,1.03,2,2.04,3,3.05])
+        value=d.age_probe(read,Path('/owned/s'),'PRIVATE',clock=lambda:next(ticks))
+        self.assertEqual(read.call_count,4)
+        self.assertEqual(value['samples'],[dict(state='AVAILABLE',captureAgeMs=930,readMs=n) for n in (20,30,40,50)])
+        self.assertFalse(value['clockOrAgeAdjusted']);self.assertFalse(value['pixelsPersisted'])
+        self.assertNotIn('PRIVATE',json.dumps(value))
+        read=Mock(side_effect=OSError('PRIVATE'))
+        value=d.age_probe(read,Path('/owned/s'),'PRIVATE')
+        self.assertEqual(read.call_count,1);self.assertEqual(value['samples'][0]['state'],'READ_FAILED')
+        self.assertNotIn('PRIVATE',json.dumps(value))
+
+    def test_owner_counters_drop_unrelated_processes_and_all_command_arguments(self):
+        rows=['4 123 1.5 100 S python PRIVATE','5 99 2.0 200 S python SECRET']
+        value=d.process_metrics(rows,dict(drivingControl=4))
+        self.assertEqual(value,dict(drivingControl=dict(cpuPercent=1.5,rssBytes=102400)))
+        self.assertNotIn('PRIVATE',json.dumps(value));self.assertNotIn('SECRET',json.dumps(value))
+
+    def test_freshness_diagnostic_requires_same_signed_host_and_independently_stopped_failure(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);old=root/'vision-native-stability-soak-09';(old/'stability-soak/ui-02').mkdir(parents=True)
+            host=root/'vision-services-host-16';host.mkdir()
+            values={
+                'result.json':dict(outcome='NOT_COMPLETE',code='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED',cleanup=dict(stopped=True),acceptanceClaimed=False),
+                'context.json':dict(host=dict(manifestSha256='same')),
+                'independent-stop.json':dict(sameUnit=True,sameVm=True,ownedCommandsAbsent=True,ownedNativeAbsent=True,ownedQemuAbsent=True,ownedFeedAbsent=True,diskPresent=True,sourceState='STOPPED',vmState='STOPPED',portsFree={'18080':True}),
+                'stability-soak/ui-02/native-display-proof.json':dict(uniqueMatchedFrames=8,nativeWindowIdentityVerified=False,samples=[dict(ageMs=900)]*8),
+                'stability-soak/ui-02/native-ax-diagnostic.json':dict(exit=0,stdout='WAITING_FOR_FRESH_NATIVE_CAMERA\n')}
+            for path,value in values.items():(old/path).write_text(json.dumps(value))
+            receipt=dict(manifestSha256='same',signatureVerified=True,retainedJournalsUnchanged=True,sameVmAndUnit=True)
+            path=host/'result.json';path.write_text(json.dumps(receipt));freshness_diagnostic_evidence(root)
+            path.write_text(json.dumps(dict(receipt,manifestSha256='changed')))
+            with self.assertRaisesRegex(ValueError,'FRESHNESS_DIAGNOSTIC_EVIDENCE_REQUIRED'):freshness_diagnostic_evidence(root)
 
     def test_longer_diagnostic_requires_clean_full_non_reproduction_and_unchanged_signed_host(self):
         fixture={'result.json':dict(outcome='DIAGNOSTIC_SESSION_ENDED',acceptanceClaimed=False,cleanup=dict(stopped=True)),

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Bounded same-VM display diagnosis, not soak or functional acceptance."""
 import json
+import importlib.util
+import math
 import re
 from pathlib import Path
 import subprocess
@@ -33,9 +35,44 @@ end tell'''.replace('PID',str(pid))
 
 
 def plan(case):
-    h.require(case in (1,2,3,4),'VISION_DIAGNOSTIC_CASE_INVALID')
+    h.require(case in (1,2,3,4,5),'VISION_DIAGNOSTIC_CASE_INVALID')
+    if case==5:return (2100,[0,900,1800],5)
     if case==4:return (3600,[0,900,1800,2700],5)
     return (210,[30,110],1) if case==1 else (1200,[0,900],5)
+
+
+def process_metrics(rows,owners):
+    """Only exact owned process counters; never retain command arguments."""
+    found={}
+    for row in rows:
+        parts=row.strip().split(None,5)
+        if len(parts)!=6:continue
+        pid=int(parts[0])
+        for role,owner in owners.items():
+            if pid!=owner:continue
+            cpu=float(parts[2]);rss=int(parts[3])*1024
+            h.require(math.isfinite(cpu) and 0<=cpu<=6400 and 0<=rss<=1024**4,'VISION_DIAGNOSTIC_COUNTER_INVALID')
+            found[role]=dict(cpuPercent=cpu,rssBytes=rss)
+    return found
+
+
+def age_probe(read,assignment,source,clock=time.monotonic):
+    """Four serial existing read-only requests, no age adjustment or pixels."""
+    samples=[]
+    for index in range(4):
+        began=clock()
+        try:
+            value=read(assignment,source)
+            state=value.get('state');age=value.get('captureAgeMs')
+            h.require(state in ('AVAILABLE','IMAGE_ONLY','UNAVAILABLE')
+                and (age is None or type(age) in (int,float) and math.isfinite(age) and 0<=age<=1000),
+                'VISION_DIAGNOSTIC_METADATA_INVALID')
+            samples.append(dict(state=state,captureAgeMs=age,readMs=round((clock()-began)*1000,2)))
+        except (OSError,ValueError,TypeError,KeyError):
+            samples.append(dict(state='READ_FAILED',captureAgeMs=None,readMs=round((clock()-began)*1000,2)))
+            break  # Do not turn an access/protocol failure into observer retries.
+        if index<3:time.sleep(.2)  # Never exceed the existing five-Hz read cadence.
+    return dict(samples=samples,pixelsPersisted=False,clockOrAgeAdjusted=False,readOnly=True)
 
 
 def feed_children(rows,pid,assignment):
@@ -72,6 +109,11 @@ def run(app,native,workspace,root,case=1):
     assignment=runner[runner.index('--viss-assignment-socket')+1]
     initial=owners(app,native,workspace);pid=initial['drivingControl']
     duration,offsets,period=plan(case)
+    read=None
+    if case==5:
+        assets=app.source_service.driver.assets();module_path=assets['runner'].parent/'native_vision_feed.py'
+        spec=importlib.util.spec_from_file_location('qualified_display_age_observer',module_path)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);read=module.read
     began=time.monotonic();rounds=0;samples=[];probes=[];lost_at=None
     def observe(with_camera=False):
         rows=subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,pcpu=,rss=,stat=,command='],text=True).splitlines()
@@ -79,6 +121,10 @@ def run(app,native,workspace,root,case=1):
         view=api()
         sample=dict(seconds=round(time.monotonic()-began,2),camera=camera(pid) if with_camera else 'NOT_PROBED',feedPids=[v['pid'] for v in children],feedProcesses=children,
             sourceState=view.get('source',{}).get('state'),analysisState=view.get('vision',{}).get('state'))
+        if case==5:
+            age=(view.get('vision') or {}).get('captureAgeMs')
+            h.require(age is None or type(age) in (int,float) and math.isfinite(age) and 0<=age<=1000,'VISION_DIAGNOSTIC_API_AGE_INVALID')
+            sample.update(apiCaptureAgeMs=age,ownerMetrics=process_metrics(rows,initial))
         samples.append(sample);h.atomic(root/'display-diagnostic-progress.json',sample)
         return sample
     while time.monotonic()-began<duration:
@@ -93,11 +139,15 @@ def run(app,native,workspace,root,case=1):
         if rounds<len(offsets) and time.monotonic()-began>=offsets[rounds]:
             probe=root/('display-probe-%02d'%rounds);probe.mkdir(mode=0o700)
             before=observe(with_camera=True)
+            if case==5:
+                h.atomic(probe/'age-before.json',age_probe(read,Path(assignment),source['runId']))
+                h.atomic(probe/'camera-after-read-before-ui.json',dict(camera=camera(pid)))
             try:
                 page(workspace,probe,expected_state=None);controls(pid,probe)
                 proof=native_display_proof(app,native,probe);probes.append(dict(round=rounds,proof=proof))
             except h.Error as error:probes.append(dict(round=rounds,code=str(error)))
             after=observe(with_camera=True)
+            if case==5:h.atomic(probe/'age-after.json',age_probe(read,Path(assignment),source['runId']))
             h.atomic(probe/'feed-before-after.json',dict(before=before,after=after))
             rounds+=1
         time.sleep(period)
