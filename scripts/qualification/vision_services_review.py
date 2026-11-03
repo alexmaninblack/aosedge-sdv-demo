@@ -266,11 +266,11 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     if a.stability_soak:a.native_display=True
-    c=configuration(a.config);records=Path(c['records'])/('vision-native-stability-soak-01' if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    c=configuration(a.config);records=Path(c['records'])/(('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
@@ -278,6 +278,12 @@ def main():
     if a.stability_soak:
         previous=json.loads((Path(c['records'])/'vision-native-driving-review-05/result.json').read_bytes())
         h.require(all(previous['cleanup'].values()) and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED','REVIEW_PREVIOUS_SESSION_NOT_STOPPED')
+        if a.stability_attempt>1:
+            previous_root=Path(c['records'])/('vision-native-stability-soak-%02d'%(a.stability_attempt-1))
+            failed=json.loads((previous_root/'result.json').read_bytes());prior=json.loads((previous_root/'context.json').read_bytes())
+            h.require(failed['outcome']=='NOT_COMPLETE' and failed.get('code') in ('VISION_NATIVE_DISPLAY_INPUT_FAILED','VISION_NATIVE_DISPLAY_EFFECT_UNCONFIRMED')
+                and all(failed['cleanup'].values()) and prior['files']['vision_native_controls.py']!=h.digest(Path(__file__).with_name('vision_native_controls.py')),
+                'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
     elif a.case_number>1:
         previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
         h.require(a.native_display and all(previous['cleanup'].values()) and (
@@ -300,6 +306,45 @@ def main():
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
+    if a.stability_soak:
+        # The M4 owns the entire scenario and output. A disconnected observer
+        # cannot break the run's stdout or remove its cleanup owner.
+        h.atomic(records/'worker-launch-intent.json',dict(action='launch-owned-m4-worker-once',attemptOnce=True,requiredSoakSeconds=10800))
+        code='''from pathlib import Path
+import json,subprocess,os
+p=Path(REMOTE)
+with (p/'worker-progress.jsonl').open('x') as log,(p/'worker-error.log').open('x') as error:
+ os.chmod(p/'worker-progress.jsonl',0o600);os.chmod(p/'worker-error.log',0o600)
+ worker=subprocess.Popen([PY,'-I','-B',str(p/'vision_services_review.py'),'--worker',str(p/'context.json')],stdin=subprocess.DEVNULL,stdout=log,stderr=error,start_new_session=True,close_fds=True)
+ value=dict(pid=worker.pid,scenario=p.name,requiredSoakSeconds=10800)
+ with (p/'worker-owner.json').open('x') as target:json.dump(value,target)
+print(json.dumps(value))
+'''.replace('REMOTE',repr(str(remote))).replace('PY',repr(py))
+        owner=json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));h.atomic(records/'worker-owner.json',owner)
+        last=None
+        poll='''from pathlib import Path
+import json
+p=Path(REMOTE);out={}
+if (p/'result.json').is_file():out['result']=json.loads((p/'result.json').read_bytes())
+f=p/'worker-progress.jsonl'
+if f.is_file():
+ with f.open('rb') as stream:
+  stream.seek(max(0,f.stat().st_size-8192));rows=stream.read(8192).decode(errors='replace').splitlines()
+ if rows:
+  try:out['progress']=json.loads(rows[-1])
+  except ValueError:pass
+print(json.dumps(out))
+'''.replace('REMOTE',repr(str(remote)))
+        with (records/'progress.jsonl').open('x') as log:
+            while True:
+                snapshot=json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',poll]),timeout=15))
+                progress=snapshot.get('progress')
+                if progress is not None and progress!=last:
+                    log.write(json.dumps(progress)+'\n');log.flush();print(json.dumps(progress),flush=True);last=progress
+                if 'result' in snapshot:
+                    result=snapshot['result'];h.atomic(records/'result.json',result)
+                    return 0 if result['outcome']=='PASS_RETAINED_VISION_API_UI_STABILITY' and all(result['cleanup'].values()) else 1
+                time.sleep(15)
     proc=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/Path(__file__).name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     with (records/'progress.jsonl').open('x') as log:
         for line in proc.stdout:h.require(log.tell()<1048576,'REVIEW_PROGRESS_LIMIT');log.write(line);log.flush();print(line.strip(),flush=True)
