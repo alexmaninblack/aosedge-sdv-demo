@@ -8,7 +8,8 @@ import remote_harness as h
 
 def action(pid,kind):
     choices={'telemetry':('','Telemetry'),'vision':('','Vision'),
-             'path':('vision.layer.path',''),'objects':('vision.layer.objects','')}
+             'path':('vision.layer.path',''),'objects':('vision.layer.objects',''),
+             'reconnect':('vision.reconnect','')}
     h.require(kind in choices,'VISION_NATIVE_DISPLAY_ACTION_FORBIDDEN')
     identifier,label=choices[kind]
     code='''tell application "System Events"

@@ -61,6 +61,12 @@ let window=NSWindow(contentRect:NSRect(x:120,y:120,width:640,height:700),styleMa
 window.title="Vision recovery qualification — SYNTHETIC";window.setAccessibilityIdentifier("driving.vision.window")
 let panel=VisionDisplayPanel(frame:NSRect(x:0,y:0,width:640,height:700),feedCommand:[CommandLine.arguments[2],"-I","-B",root.appendingPathComponent("feed.py").path,root.path],source:sid)
 window.contentView=panel;window.makeKeyAndOrderFront(nil);application.activate(ignoringOtherApps:true)
+// Test-only sibling-placement hypothesis. The control case uses the
+// unmodified production hierarchy; neither variant changes product sources.
+if CommandLine.arguments.contains("--visible-reconnect-proof") {
+ let button=panel.reconnectButton;let rect=panel.camera.convert(button.frame,to:panel)
+ button.removeFromSuperview();panel.addSubview(button);button.frame=rect
+}
 var frames:[UInt64]=[],phases:[String]=[],oldDuringRecovery=false,geometryChanged=false
 func rect(_ view:NSView)->[Double] {[Double(view.frame.minX),Double(view.frame.minY),Double(view.frame.width),Double(view.frame.height)]}
 let geometry=[rect(panel.camera),rect(panel.tabs),rect(panel.pathButton),rect(panel.objectButton)]
@@ -108,7 +114,7 @@ def worker(context):
         app=root/'Native Vision Recovery Fixture.app';binary=app/'Contents/MacOS/RecoveryFixture'
         subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict','-R','=identifier "org.aosedge.sdvlab.vision.recovery-fixture" and anchor apple generic and certificate leaf[subject.OU] = "3NF57VKB3V"',str(app)],check=True,capture_output=True,timeout=20)
         py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
-        child=subprocess.Popen([str(binary),str(root),py],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        child=subprocess.Popen([str(binary),str(root),py]+(['--visible-reconnect-proof'] if c.get('visibleReconnectProof') else []),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         def wait(predicate,seconds):
             end=time.monotonic()+seconds
             while time.monotonic()<end:
@@ -123,33 +129,21 @@ def worker(context):
         owner=json.loads((root/'feed-owners.json').read_bytes());h.require(owner['count']==4 and not owner['overlap'],'RECOVERY_FIXTURE_BUDGET_OR_OVERLAP')
         h.require(not exhausted['fresh'] and not exhausted['oldDuringRecovery'],'RECOVERY_FIXTURE_OLD_IMAGE_ON_LOSS')
         h.atomic(root/'manual-reconnect-intent.json',dict(action='vision.reconnect',attemptOnce=True))
-        code='''tell application "System Events"
-set p to first application process whose unix id is PID
-set ws to windows of p
-if (count ws) is not 1 then error "WINDOW_NOT_UNIQUE"
-set w to item 1 of ws
-if value of attribute "AXIdentifier" of w is not "driving.vision.window" then error "WRONG_WINDOW"
-set foundItems to {}
-repeat with e in entire contents of w
-try
-if value of attribute "AXIdentifier" of e is "vision.reconnect" then set end of foundItems to contents of e
-end try
-end repeat
-if (count foundItems) is not 1 then error "RECONNECT_NOT_UNIQUE"
-set b to item 1 of foundItems
-if not enabled of b then error "RECONNECT_DISABLED"
-perform action "AXPress" of b
-return "PRESSED"
-end tell'''.replace('PID',str(child.pid))
-        pressed=subprocess.run(['/usr/bin/osascript','-e',code],capture_output=True,text=True,timeout=8)
-        h.require(pressed.returncode==0 and pressed.stdout.strip()=='PRESSED','RECOVERY_FIXTURE_MANUAL_AX_FAILED')
+        # Reuse the already qualified native selector, not a parallel AX loop.
+        from vision_native_controls import action
+        try:action(child.pid,'reconnect')
+        except h.Error as error:
+            details=getattr(error,'native_diagnostic',{})
+            closed=next((s for s in ('VISION_WINDOW_NOT_UNIQUE','VISION_WINDOW_ID_INVALID','VISION_DISPLAY_CONTROL_NOT_UNIQUE','VISION_DISPLAY_CONTROL_DISABLED') if s in details.get('diagnostic','')),'AX_ERROR')
+            h.atomic(root/'manual-ax-failure.json',dict(exit=details.get('exit'),code=closed))
+            raise h.Error('RECOVERY_FIXTURE_MANUAL_AX_FAILED')
         recovered=wait(lambda s:s['fresh'] and 3 in s['frames'],6)
         owner=json.loads((root/'feed-owners.json').read_bytes())
         h.require(owner['count']==5 and not owner['overlap'] and 1 not in recovered['frames'] and not recovered['oldDuringRecovery']
             and not recovered['geometryChanged'] and not recovered['reconnectVisible'],'RECOVERY_FIXTURE_REPLAY_LAYOUT_OR_RESET')
         from vision_native_controls import prove
         controls=root/'native-controls';controls.mkdir();prove(child.pid,controls)
-        out.update(outcome='PASS_NATIVE_RECOVERY_FIXTURE_NOT_LIVE_ACCEPTANCE',exactProductionPanel=True,exhausted=exhausted,recovered=recovered,
+        out.update(outcome='PASS_NATIVE_RECOVERY_FIXTURE_NOT_LIVE_ACCEPTANCE',exactProductionPanel=True,transientReparenting=bool(c.get('visibleReconnectProof')),exhausted=exhausted,recovered=recovered,
             manualSemanticPress=True,helperLaunches=owner['count'],ownerOverlap=False,vehicleControlWritten=False)
     except Exception as error:
         value=str(error);out['code']=value if value.isupper() and len(value)<180 else type(error).__name__
@@ -167,20 +161,33 @@ end tell'''.replace('PID',str(child.pid))
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--resume-missing-import',action='store_true');p.add_argument('--case-number',type=int,choices=(1,2,3,4),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     sys.path.insert(0,str(ROOT/'scripts/distribution'))
     from build_scratch import directory
     from vision_bootstrap import authorized_identity
     import plistlib
-    c=configuration(a.config);records=Path(c['records'])/'vision-display-recovery-fixture-01';remote=Path(c['remoteRoot'])/records.name
-    h.require(not records.exists(),'RECOVERY_FIXTURE_EXISTS_RECONCILE')
+    c=configuration(a.config);records=Path(c['records'])/('vision-display-recovery-fixture-%02d'%a.case_number);remote=Path(c['remoteRoot'])/records.name
+    if a.case_number in (2,3):
+        prior=json.loads((records.parent/('vision-display-recovery-fixture-%02d'%(a.case_number-1))/'collected-results.json').read_bytes())
+        h.require(prior['result.json']['code']=='RECOVERY_FIXTURE_MANUAL_AX_FAILED' and prior['result.json']['journalsUnchanged']
+            and prior['result.json']['nativeStopped'] and prior['result.json']['ownedFeedAbsent'] and prior['feed-owners.json']['count']==4,
+            'RECOVERY_FIXTURE_AX_FAILURE_NOT_RECONCILED')
+    if a.case_number==4:
+        prior=json.loads((records.parent/'vision-display-recovery-fixture-03/result.json').read_bytes())
+        h.require(prior['outcome']=='PASS_NATIVE_RECOVERY_FIXTURE_NOT_LIVE_ACCEPTANCE' and prior['journalsUnchanged']
+            and prior['nativeStopped'] and prior['ownedFeedAbsent'],'RECOVERY_FIXTURE_TRANSIENT_PROOF_REQUIRED')
+    if a.resume_missing_import:
+        evidence=json.loads((records/'launch-not-run.json').read_bytes())
+        h.require(evidence['classification']=='MISSING_TEST_IMPORT_BEFORE_WORKER_START','RECOVERY_FIXTURE_RESUME_NOT_RECONCILED')
+    else:h.require(not records.exists(),'RECOVERY_FIXTURE_EXISTS_RECONCILE')
     gateway=ROOT.parent/'vision-camera-gateway';sources=[gateway/'tools/native/DrivingCore.swift',gateway/'tools/native/VisionDisplay.swift']
     hashes={str(f):h.digest(f) for f in sources}
     candidate=json.loads(Path('/Volumes/SDV-Dev/sdv/build/vision-services/host-candidate-15/native-ui-build.json').read_bytes())
     h.require(all(candidate['inputHashes'].get(f)==pin for f,pin in hashes.items()),'RECOVERY_FIXTURE_NOT_PRODUCT_PANEL')
-    with directory(ROOT) as scratch:
+    def prepare():
+      with directory(ROOT) as scratch:
         app=scratch/'Native Vision Recovery Fixture.app';(app/'Contents/MacOS').mkdir(parents=True)
         (scratch/'main.swift').write_text(MAIN)
         binary=app/'Contents/MacOS/RecoveryFixture'
@@ -192,10 +199,24 @@ def main():
         records.mkdir(mode=0o700)
         archive=records/'fixture.tar'
         with tarfile.open(archive,'w') as out:out.add(app,arcname=app.name)
-    (records/'feed.py').write_text(FEED)
-    scripts=[Path(__file__),Path(__file__).with_name('remote_harness.py'),Path(__file__).with_name('vision_native_controls.py')]
-    context=dict(main=c['main'],productionInputs=hashes,archiveSha256=h.digest(archive),files={f.name:h.digest(f) for f in [*scripts,records/'feed.py']})
-    h.atomic(records/'context.json',context);q=shlex.quote;h.remote(c['transport'],'umask 077\nmkdir '+q(str(remote)),timeout=15)
+        return archive
+    if a.resume_missing_import:
+        archive=records/'fixture.tar';old=json.loads((records/'context.json').read_bytes())
+        h.require(h.digest(archive)==old['archiveSha256'] and hashes==old['productionInputs'],'RECOVERY_FIXTURE_RESUME_BYTES_CHANGED')
+    elif a.case_number in (3,4):
+        old=records.parent/('vision-display-recovery-fixture-02' if a.case_number==3 else 'vision-display-recovery-fixture-01');prior=json.loads((old/'context.json').read_bytes())
+        h.require(h.digest(old/'fixture.tar')==prior['archiveSha256'] and hashes==prior['productionInputs'],'RECOVERY_FIXTURE_OBSERVER_ONLY_BYTES_CHANGED')
+        records.mkdir(mode=0o700);archive=records/'fixture.tar';shutil.copyfile(old/'fixture.tar',archive);shutil.copyfile(old/'feed.py',records/'feed.py')
+    else:archive=prepare();(records/'feed.py').write_text(FEED)
+    scripts=[Path(__file__),Path(__file__).with_name('remote_harness.py'),Path(__file__).with_name('vision_native_controls.py'),ROOT/'scripts/distribution/installation_inputs.py']
+    context=dict(main=c['main'],productionInputs=hashes,visibleReconnectProof=a.case_number in (2,3),archiveSha256=h.digest(archive),files={f.name:h.digest(f) for f in [*scripts,records/'feed.py']})
+    q=shlex.quote
+    if a.resume_missing_import:
+        py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
+        check='from pathlib import Path;import subprocess;p=Path('+repr(str(remote))+');assert not any((p/n).exists() for n in ("result.json","fixture-state.json","feed-owners.json"));rows=subprocess.check_output(["/bin/ps","-axo","comm="],text=True).splitlines();assert not any(Path(x.strip()).name=="RecoveryFixture" for x in rows);print("RESUME_NO_NATIVE_OWNER_OR_EFFECT")'
+        h.remote(c['transport'],shlex.join([py,'-I','-B','-c',check]),timeout=15)
+    else:h.remote(c['transport'],'umask 077\nmkdir '+q(str(remote)),timeout=15)
+    h.atomic(records/'context.json',context)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,[archive,*scripts,records/'feed.py',records/'context.json']),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'

@@ -7,6 +7,7 @@ import os
 import signal
 import re
 import subprocess
+import stat
 import time
 from urllib.request import urlopen
 import remote_harness as h
@@ -28,12 +29,54 @@ def api():
     with urlopen('http://127.0.0.1:18080/api/presenter/snapshot',timeout=8) as response:return json.load(response)
 
 
+class DisplayEvidenceCursor:
+    """Stream the exact owned log; project closed transport metadata only."""
+    def __init__(self,path):self.path=path;self.offset=0;self.pending=b'';self.identity=None
+    def read(self):
+        info=self.path.lstat()
+        h.require(stat.S_ISREG(info.st_mode) and info.st_uid==os.getuid() and not self.path.is_symlink(),'VISION_DISPLAY_LOG_UNSAFE')
+        identity=(info.st_dev,info.st_ino)
+        h.require(self.identity in (None,identity) and self.offset<=info.st_size and info.st_size-self.offset<=4*1024**2,'VISION_DISPLAY_LOG_CHANGED_OR_OVERRUN')
+        self.identity=identity;found=[]
+        pattern=r'VISION_FEED_(?:RECOVERY attempt=[123]|FAILURE (?:REQUEST|WRITE_DEADLINE|PIPE_CLOSED|STOP_DURING_WRITE|IO|INTERNAL) errno=[0-9]{1,4}|CHILD_EXIT status=-?[0-9]{1,3} reason=[12]|READER_(?:EOF|LIMIT|FRAMING)|TRANSFER phase=(?:CHECK|WAIT|WRITE) sent=[0-9]{1,10} total=[0-9]{1,10} writes=[0-9]{1,10} waitUs=[0-9]{1,10} writeUs=[0-9]{1,10} elapsedUs=[0-9]{1,10}|READ bytes=[0-9]{1,10} chunks=[0-9]{1,10} waitUs=[0-9]{1,10} scanUs=[0-9]{1,10} elapsedUs=[0-9]{1,10})'
+        with self.path.open('rb') as stream:
+            opened=os.fstat(stream.fileno())
+            h.require((opened.st_dev,opened.st_ino)==identity,'VISION_DISPLAY_LOG_REPLACED')
+            stream.seek(self.offset)
+            remaining=info.st_size-self.offset
+            while remaining>0:
+                data=stream.read(min(65536,remaining))
+                if not data:break
+                remaining-=len(data)
+                rows=(self.pending+data).split(b'\n');self.pending=rows.pop()
+                h.require(len(self.pending)<=65536,'VISION_DISPLAY_LOG_LINE_LIMIT')
+                for row in rows:
+                    h.require(len(row)<=65536,'VISION_DISPLAY_LOG_LINE_LIMIT')
+                    try:value=json.loads(row)
+                    except (ValueError,UnicodeError):continue
+                    if isinstance(value,dict) and value.get('source')=='keyboard' and isinstance(value.get('message'),str) and re.fullmatch(pattern,value['message']):
+                        found.append(dict(code=value['message']));found=found[-12:]
+            self.offset=stream.tell()
+        return found
+
+
+def clean_display(cursor,root):
+    events=cursor.read()
+    if events:
+        h.atomic(root/'display-transport-finding.json',dict(cleanStability=False,events=events,acceptanceClaimed=False))
+        raise h.Error('VISION_UNEXPECTED_DISPLAY_RECOVERY' if any(v['code'].startswith('VISION_FEED_RECOVERY ') for v in events) else 'VISION_DISPLAY_TRANSPORT_FAILURE')
+
+
 def run(app,native,workspace,root,seconds):
     from vision_presenter_page import prove as page_proof
     from vision_native_controls import prove as native_proof
     from vision_services_review import native_visible_drive,native_display_proof
     h.require(seconds==10800,'VISION_SOAK_MUST_LAST_THREE_HOURS')
     root=root/'stability-soak';root.mkdir(mode=0o700)
+    from aosedge_demo_orchestrator.environment import JOURNAL
+    source=json.loads((native/JOURNAL).read_bytes())['source']
+    display_evidence=DisplayEvidenceCursor(native/source['runDirectory']/'events.jsonl')
+    clean_display(display_evidence,root)
     initial=owners(app,native,workspace)
     crashes=Path.home()/'Library/Logs/DiagnosticReports'
     before={p.name for p in crashes.glob('VisionDrivingControl-*.ips')}
@@ -44,6 +87,7 @@ def run(app,native,workspace,root,seconds):
             now=time.monotonic();elapsed=now-began
             h.require(not (root.parent/'stop.request').exists(),'VISION_SOAK_OPERATOR_STOPPED')
             h.require(owners(app,native,workspace)==initial,'VISION_OWNER_RESTART_DURING_SOAK')
+            clean_display(display_evidence,root)
             view=api();h.require(view.get('profile')=='vision' and view.get('source',{}).get('state')=='RUNNING','VISION_API_SOURCE_NOT_RUNNING')
             vision=view.get('vision') or {};api_samples+=1
             if vision.get('state')=='AVAILABLE':available+=1;last_available=now
@@ -91,5 +135,5 @@ def run(app,native,workspace,root,seconds):
         apiSamples=api_samples,availableSamples=available,uiRounds=ui_rounds,driveRounds=drive_rounds,
         nativeMinRssBytes=minimum_rss,nativeMaxRssBytes=maximum_rss,ownerPidsUnchangedDuringSoak=True,newNativeCrashes=0,
         nativeLossProjectedAsNotRunning=True,oldResultsCleared=True,reviewOwnerLossDetected=True,automaticRestart=False,
-        mainHealthChanged=False,fullSecurityQualified=False)
+        displayAutomaticRecoveryAttempts=0,cleanDisplayTransport=True,mainHealthChanged=False,fullSecurityQualified=False)
     h.atomic(root/'result.json',result);return result

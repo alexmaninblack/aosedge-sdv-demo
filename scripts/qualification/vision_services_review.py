@@ -90,6 +90,20 @@ def extended_display_evidence(records):
         'REVIEW_EXTENDED_DISPLAY_DIAGNOSTIC_EVIDENCE_REQUIRED')
 
 
+def reconcile_display_recovery(records,prior):
+    fixture=json.loads((records/'vision-display-recovery-fixture-04/result.json').read_bytes())
+    loss=json.loads((records/'vision-native-display-diagnostic-04/result.json').read_bytes())
+    host=json.loads((records/'vision-services-host-15/result.json').read_bytes())
+    h.require(fixture['outcome']=='PASS_NATIVE_RECOVERY_FIXTURE_NOT_LIVE_ACCEPTANCE' and not fixture['transientReparenting']
+        and fixture['journalsUnchanged'] and fixture['nativeStopped'] and fixture['ownedFeedAbsent']
+        and fixture['manualSemanticPress'] and not fixture['ownerOverlap']
+        and not fixture['recovered']['geometryChanged'] and not fixture['recovered']['oldDuringRecovery']
+        and loss['diagnostic']['feedLossObserved'] and all(loss['cleanup'].values())
+        and any(v['code']=='VISION_FEED_FAILURE WRITE_DEADLINE errno=0' for v in loss['diagnostic']['exitEvents'])
+        and host['signatureVerified'] and host['retainedJournalsUnchanged'] and host['sameVmAndUnit']
+        and host['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_DISPLAY_RECOVERY_NOT_PROVEN')
+
+
 def native_display_proof(app,native,records):
     """Read real native frames, then independently inspect the actual AX view."""
     from aosedge_demo_orchestrator.environment import JOURNAL
@@ -339,7 +353,7 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7,8),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     if a.stability_soak or a.display_diagnostic:a.native_display=True
@@ -370,7 +384,9 @@ def main():
             previous_root=Path(c['records'])/('vision-native-stability-soak-%02d'%(a.stability_attempt-1))
             failed=json.loads((previous_root/'result.json').read_bytes());prior=json.loads((previous_root/'context.json').read_bytes())
             h.require(failed['outcome']=='NOT_COMPLETE' and all(failed['cleanup'].values()),'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
-            if failed.get('code')=='VISION_NATIVE_MEMORY_GROWTH':
+            if a.stability_attempt==8:
+                reconcile_display_recovery(Path(c['records']),prior)
+            elif failed.get('code')=='VISION_NATIVE_MEMORY_GROWTH':
                 proof=json.loads((Path(c['records'])/'vision-native-pool-proof-02.json').read_bytes())
                 before=json.loads(proof['before']['stdout']);after=json.loads(proof['after']['stdout'])
                 successor=json.loads((Path(c['records'])/'vision-services-host-12/result.json').read_bytes())
@@ -403,7 +419,7 @@ def main():
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
