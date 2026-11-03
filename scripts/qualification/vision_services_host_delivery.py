@@ -19,7 +19,7 @@ NAME='AosEdge Vision Bootstrap 0.6.0.bundle'
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);choice=p.add_mutually_exclusive_group();choice.add_argument('--observation-successor',action='store_true');choice.add_argument('--calibration-successor',action='store_true');choice.add_argument('--ui-successor',action='store_true');choice.add_argument('--reader-isolation-successor',action='store_true');choice.add_argument('--source-reconnect-successor',action='store_true');choice.add_argument('--native-display-successor',action='store_true');choice.add_argument('--display-stability-successor',action='store_true');choice.add_argument('--display-memory-successor',action='store_true');choice.add_argument('--display-pacing-successor',action='store_true');choice.add_argument('--display-diagnostics-successor',action='store_true');choice.add_argument('--display-recovery-successor',action='store_true');a=p.parse_args();c=configuration(a.config)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);choice=p.add_mutually_exclusive_group();choice.add_argument('--observation-successor',action='store_true');choice.add_argument('--calibration-successor',action='store_true');choice.add_argument('--ui-successor',action='store_true');choice.add_argument('--reader-isolation-successor',action='store_true');choice.add_argument('--source-reconnect-successor',action='store_true');choice.add_argument('--native-display-successor',action='store_true');choice.add_argument('--display-stability-successor',action='store_true');choice.add_argument('--display-memory-successor',action='store_true');choice.add_argument('--display-pacing-successor',action='store_true');choice.add_argument('--display-diagnostics-successor',action='store_true');choice.add_argument('--display-recovery-successor',action='store_true');choice.add_argument('--display-linear-scan-successor',action='store_true');a=p.parse_args();c=configuration(a.config)
     version='0.6.11' if a.display_memory_successor else '0.6.10' if a.display_stability_successor else '0.6.9' if a.native_display_successor else '0.6.5' if a.source_reconnect_successor else '0.6.4' if a.reader_isolation_successor else '0.6.3' if a.ui_successor else '0.6.2' if a.calibration_successor else '0.6.1' if a.observation_successor else '0.6.0'
     base=BASE.parent/('0.6.11-native-display-memory' if a.display_memory_successor else '0.6.10-native-display-stability' if a.display_stability_successor else '0.6.9-native-display' if a.native_display_successor else '0.6.5-services-source-reconnect' if a.source_reconnect_successor else '0.6.4-services-ui-isolated' if a.reader_isolation_successor else '0.6.3-services-ui' if a.ui_successor else '0.6.2-services-calibration' if a.calibration_successor else '0.6.1-services-observe') if version!='0.6.0' else BASE
     name='AosEdge Vision Bootstrap '+version+'.bundle'
@@ -29,10 +29,13 @@ def main():
         version='0.6.13';base=BASE.parent/'0.6.13-native-feed-diagnostics';name='AosEdge Vision Bootstrap '+version+'.bundle'
     if a.display_recovery_successor:
         version='0.6.14';base=BASE.parent/'0.6.14-native-feed-recovery';name='AosEdge Vision Bootstrap '+version+'.bundle'
+    if a.display_linear_scan_successor:
+        version='0.6.15';base=BASE.parent/'0.6.15-native-feed-linear-scan';name='AosEdge Vision Bootstrap '+version+'.bundle'
     records=Path(c['records'])/('vision-services-host-12' if a.display_memory_successor else 'vision-services-host-11' if a.display_stability_successor else 'vision-services-host-10' if a.native_display_successor else 'vision-services-host-06' if a.source_reconnect_successor else 'vision-services-host-05' if a.reader_isolation_successor else 'vision-services-host-04' if a.ui_successor else 'vision-services-host-03' if a.calibration_successor else 'vision-services-host-02' if a.observation_successor else 'vision-services-host-01');remote=Path(c['remoteRoot'])/records.name
     if a.display_pacing_successor:records=Path(c['records'])/'vision-services-host-13';remote=Path(c['remoteRoot'])/records.name
     if a.display_diagnostics_successor:records=Path(c['records'])/'vision-services-host-14';remote=Path(c['remoteRoot'])/records.name
     if a.display_recovery_successor:records=Path(c['records'])/'vision-services-host-15';remote=Path(c['remoteRoot'])/records.name
+    if a.display_linear_scan_successor:records=Path(c['records'])/'vision-services-host-16';remote=Path(c['remoteRoot'])/records.name
     h.require(not records.exists(),'VISION_HOST_DELIVERY_EXISTS_RECONCILE');records.mkdir(mode=0o700)
     result=json.loads((base/'result.json').read_bytes());bundle=base/name;archive=base/'host-files.tar'
     h.require(result['manifestSha256']==hashlib.sha256((bundle/'Contents/Resources/bootstrap.json').read_bytes()).hexdigest(),'VISION_HOST_MANIFEST_CHANGED')
@@ -87,7 +90,7 @@ print(json.dumps(dict(outcome='PASS_SIGNED_VISION_HOST_DELIVERY',signatureVerifi
  retainedJournalsUnchanged=True,sameVmAndUnit=True,vmRebased=False,cloudMutation=False,bundle=str(bundle),manifestSha256=MANIFEST)))
 '''
     values=dict(REMOTE=str(remote),NAME=name,OLD=str(Path(c['remoteRoot'])/'vision-fresh-accept-11/AosEdge Vision Bootstrap 0.5.0.bundle'),
-        PIN=pin,MANIFEST=result['manifestSha256'],BASE_MANIFEST=c['main']['manifestSha256'],PACKAGE=c['main']['packageRoot'],DISPLAY=a.native_display_successor or a.display_stability_successor or a.display_memory_successor or a.display_pacing_successor or a.display_diagnostics_successor or a.display_recovery_successor)
+        PIN=pin,MANIFEST=result['manifestSha256'],BASE_MANIFEST=c['main']['manifestSha256'],PACKAGE=c['main']['packageRoot'],DISPLAY=a.native_display_successor or a.display_stability_successor or a.display_memory_successor or a.display_pacing_successor or a.display_diagnostics_successor or a.display_recovery_successor or a.display_linear_scan_successor)
     import re
     code=re.sub(r'\b('+'|'.join(sorted(values,key=len,reverse=True))+r')\b',lambda m:repr(values[m[0]]),code)
     python=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'

@@ -12,6 +12,28 @@ import vision_services_review as review
 
 
 class VisionSoakTests(unittest.TestCase):
+    def test_linear_scan_retry_needs_real_pipe_failure_proof_cleanup_and_new_host(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);old=root/'vision-native-stability-soak-08';(old/'stability-soak').mkdir(parents=True)
+            (root/'vision-services-host-16').mkdir()
+            h.atomic(old/'result.json',dict(outcome='NOT_COMPLETE',code='VISION_UNEXPECTED_DISPLAY_RECOVERY',cleanup=dict(stopped=True)))
+            h.atomic(old/'stability-soak/display-transport-finding.json',dict(cleanStability=False,events=[dict(code='VISION_FEED_FAILURE WRITE_DEADLINE errno=0')]))
+            stopped=dict.fromkeys(('sameUnit','sameVm','ownedCommandsAbsent','ownedNativeAbsent','ownedQemuAbsent','ownedFeedAbsent','diskPresent'),True)
+            stopped.update(sourceState='STOPPED',vmState='STOPPED',portsFree={'2000':True})
+            h.atomic(old/'independent-stop.json',stopped)
+            before=dict(mode='accumulated',ended=True,fresh=2,packetBytes=1398799,codes=['VISION_FEED_FAILURE WRITE_DEADLINE errno=0'])
+            after=dict(mode='new-chunk',ended=False,fresh=20,packetBytes=1398799,codes=[])
+            proof=dict(kind='TRANSIENT_ACTUAL_PIPE_SYNTHETIC_INPUT_NOT_LIVE_ACCEPTANCE',unchangedWriteBudgetMs=100,unchangedAgeMs=1000,vmStarted=False,results=[before,after])
+            path=root/'vision-reader-pipe-scan-proof-01.json';h.atomic(path,proof)
+            host=root/'vision-services-host-16/result.json';successor=dict(signatureVerified=True,retainedJournalsUnchanged=True,sameVmAndUnit=True,manifestSha256='new')
+            prior=dict(host=dict(manifestSha256='old'));h.atomic(host,successor)
+            review.reconcile_linear_scan(root,prior)
+            for bad in (dict(proof,unchangedWriteBudgetMs=200),dict(proof,results=[before,dict(after,fresh=19)]),dict(proof,results=[dict(before,codes=[]),after])):
+                h.atomic(path,bad)
+                with self.assertRaisesRegex(h.Error,'LINEAR_SCAN_NOT_PROVEN'):review.reconcile_linear_scan(root,prior)
+            h.atomic(path,proof);h.atomic(host,dict(successor,manifestSha256='old'))
+            with self.assertRaisesRegex(h.Error,'LINEAR_SCAN_NOT_PROVEN'):review.reconcile_linear_scan(root,prior)
+
     def test_clean_soak_projects_closed_metadata_and_never_hides_recovery(self):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);p=root/'events.jsonl'

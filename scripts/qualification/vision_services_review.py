@@ -104,6 +104,32 @@ def reconcile_display_recovery(records,prior):
         and host['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_DISPLAY_RECOVERY_NOT_PROVEN')
 
 
+def reconcile_linear_scan(records,prior):
+    """Require actual-pipe A/B proof and a new signed reader, never a blind retry."""
+    previous=records/'vision-native-stability-soak-08'
+    failed=json.loads((previous/'result.json').read_bytes())
+    finding=json.loads((previous/'stability-soak/display-transport-finding.json').read_bytes())
+    stopped=json.loads((previous/'independent-stop.json').read_bytes())
+    proof=json.loads((records/'vision-reader-pipe-scan-proof-01.json').read_bytes())
+    host=json.loads((records/'vision-services-host-16/result.json').read_bytes())
+    before,after=proof['results']
+    h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_UNEXPECTED_DISPLAY_RECOVERY'
+        and all(failed['cleanup'].values()) and not finding['cleanStability']
+        and any(v['code']=='VISION_FEED_FAILURE WRITE_DEADLINE errno=0' for v in finding['events'])
+        and all(stopped.get(k) is True for k in ('sameUnit','sameVm','ownedCommandsAbsent',
+            'ownedNativeAbsent','ownedQemuAbsent','ownedFeedAbsent','diskPresent'))
+        and stopped['sourceState']==stopped['vmState']=='STOPPED' and all(stopped['portsFree'].values())
+        and proof['kind']=='TRANSIENT_ACTUAL_PIPE_SYNTHETIC_INPUT_NOT_LIVE_ACCEPTANCE'
+        and proof['unchangedWriteBudgetMs']==100 and proof['unchangedAgeMs']==1000 and not proof['vmStarted']
+        and before['mode']=='accumulated' and before['ended'] and before['fresh']<20
+        and 'VISION_FEED_FAILURE WRITE_DEADLINE errno=0' in before['codes']
+        and after['mode']=='new-chunk' and not after['ended'] and after['fresh']==20
+        and before['packetBytes']==after['packetBytes'] and 1398000<after['packetBytes']<=2097153
+        and not any('FAILURE' in v or 'RECOVERY' in v for v in after['codes'])
+        and host['signatureVerified'] and host['retainedJournalsUnchanged'] and host['sameVmAndUnit']
+        and host['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_LINEAR_SCAN_NOT_PROVEN')
+
+
 def native_display_proof(app,native,records):
     """Read real native frames, then independently inspect the actual AX view."""
     from aosedge_demo_orchestrator.environment import JOURNAL
@@ -353,7 +379,7 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7,8),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7,8,9),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     if a.stability_soak or a.display_diagnostic:a.native_display=True
@@ -384,7 +410,9 @@ def main():
             previous_root=Path(c['records'])/('vision-native-stability-soak-%02d'%(a.stability_attempt-1))
             failed=json.loads((previous_root/'result.json').read_bytes());prior=json.loads((previous_root/'context.json').read_bytes())
             h.require(failed['outcome']=='NOT_COMPLETE' and all(failed['cleanup'].values()),'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
-            if a.stability_attempt==8:
+            if a.stability_attempt==9:
+                reconcile_linear_scan(Path(c['records']),prior)
+            elif a.stability_attempt==8:
                 reconcile_display_recovery(Path(c['records']),prior)
             elif failed.get('code')=='VISION_NATIVE_MEMORY_GROWTH':
                 proof=json.loads((Path(c['records'])/'vision-native-pool-proof-02.json').read_bytes())
@@ -419,7 +447,7 @@ def main():
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-16' if a.stability_soak and a.stability_attempt==9 else 'vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
