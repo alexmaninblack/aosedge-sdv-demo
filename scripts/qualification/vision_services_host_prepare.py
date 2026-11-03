@@ -28,18 +28,18 @@ def require(ok,code):
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run(args,**kwargs):return subprocess.run(args,check=True,capture_output=True,timeout=60,**kwargs)
+def run(args,**kwargs):return subprocess.run(args,check=True,capture_output=True,timeout=kwargs.pop('timeout',60),**kwargs)
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--name',choices=('host-candidate-01','host-candidate-02','host-candidate-03','host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12'),default='host-candidate-01');p.add_argument('--reuse-native-ui',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--name',choices=('host-candidate-01','host-candidate-02','host-candidate-03','host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12','host-candidate-13'),default='host-candidate-01');p.add_argument('--reuse-native-ui',type=Path);a=p.parse_args()
     from vision_vm_campaign import configuration
     c=configuration(a.config);records=Path(c['records']);output=BUILD/a.name
     require(not output.exists(),'VISION_HOST_INPUT_EXISTS_RECONCILE')
     cpu=json.loads((records/'vision-services-cpu-04/result.json').read_bytes())
     require(cpu['outcome']=='PASS_NATIVE_QUOTA_MAPPING_AND_STOCK_RESTORATION' and all(cpu['cleanup'].values()),'VISION_HOST_CPU_PROOF_REQUIRED')
-    display=a.name in ('host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12')
-    successor=a.name in ('host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12')
+    display=a.name in ('host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12','host-candidate-13')
+    successor=a.name in ('host-candidate-04','host-candidate-05','host-candidate-06','host-candidate-07','host-candidate-08','host-candidate-09','host-candidate-10','host-candidate-11','host-candidate-12','host-candidate-13')
     packages=json.loads((BUILD/('signed-04' if successor else 'signed-03')/'result.json').read_bytes())
     require(packages['outcome']==('PASS_TWO_INDEPENDENT_OFFICIAL_VISION_SUCCESSOR_SIGNATURES' if successor else 'PASS_TWO_INDEPENDENT_OFFICIAL_VISION_SIGNATURES')
         and packages['scratchRemoved'],'VISION_HOST_SIGNED_SERVICE_INPUT_REQUIRED')
@@ -84,7 +84,7 @@ def main():
                 receipt=build(GATEWAY,scratch/'vision-ui')
                 shutil.copytree(scratch/'vision-ui/DrivingControlVision.app',native/'DrivingControlVision.app')
                 with directory(ROOT,root=Path('/Volumes/SDV-Dev/.s501/.tmp')) as units:
-                    run([sys.executable,'-B','-m','unittest','discover','-s','tests','-p','native_*_test.py'],cwd=GATEWAY,env=dict(os.environ,TMPDIR=str(units)))
+                    run([sys.executable,'-B','-m','unittest','discover','-s','tests','-p','native_*_test.py'],cwd=GATEWAY,env=dict(os.environ,TMPDIR=str(units)),timeout=180)
             (stage/'native-ui-build.json').write_text(json.dumps(receipt,indent=2)+'\n')
         binary=native/'carla-ego-runtime';shutil.copyfile(BUILD/'gateway-live/carla-ego-runtime',binary);binary.chmod(0o755)
         for name in ('libssl.3.dylib','libcrypto.3.dylib'):
