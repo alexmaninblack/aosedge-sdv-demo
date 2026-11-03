@@ -278,7 +278,7 @@ def worker(path):
                 out['outcome']='PASS_RETAINED_VISION_API_UI_STABILITY'
             elif c.get('displayDiagnostic'):
                 from vision_display_diagnostic import run as diagnose
-                out['diagnostic']=stage('bounded-native-display-diagnostic',lambda:diagnose(app,native,workspace,root))
+                out['diagnostic']=stage('bounded-native-display-diagnostic',lambda:diagnose(app,native,workspace,root,c.get('displayDiagnosticCase',1)))
                 out['outcome']='DIAGNOSTIC_SESSION_ENDED'
             else:
                 while not (root/'stop.request').exists():
@@ -315,15 +315,19 @@ def main():
     from vision_vm_campaign import configuration
     if a.stability_soak or a.display_diagnostic:a.native_display=True
     h.require(not (a.stability_soak and a.display_diagnostic),'REVIEW_DIAGNOSTIC_IS_NOT_A_SOAK')
-    c=configuration(a.config);records=Path(c['records'])/('vision-native-display-diagnostic-01' if a.display_diagnostic else ('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    c=configuration(a.config);records=Path(c['records'])/(('vision-native-display-diagnostic-%02d'%a.case_number) if a.display_diagnostic else ('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
     if a.display_diagnostic:
-        failed=json.loads((Path(c['records'])/'vision-native-stability-soak-06/result.json').read_bytes())
+        h.require(a.case_number in (1,2),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
+        failed=json.loads((Path(c['records'])/('vision-native-stability-soak-06' if a.case_number==1 else 'vision-native-stability-soak-07')/'result.json').read_bytes())
         h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
             and all(failed['cleanup'].values()),'REVIEW_DISPLAY_FAILURE_NOT_RECONCILED')
+        if a.case_number==2:
+            previous=json.loads((Path(c['records'])/'vision-native-display-diagnostic-01/result.json').read_bytes())
+            h.require(previous['outcome']=='DIAGNOSTIC_SESSION_ENDED' and all(previous['cleanup'].values()),'REVIEW_PREVIOUS_DIAGNOSTIC_NOT_STOPPED')
     elif a.stability_soak:
         previous=json.loads((Path(c['records'])/'vision-native-driving-review-05/result.json').read_bytes())
         h.require(all(previous['cleanup'].values()) and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED','REVIEW_PREVIOUS_SESSION_NOT_STOPPED')
@@ -364,7 +368,7 @@ def main():
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-13' if a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
@@ -372,7 +376,7 @@ def main():
             and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
         context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3 or a.stability_soak or a.display_diagnostic)
     if a.stability_soak:context['stabilitySoakSeconds']=10800
-    if a.display_diagnostic:context['displayDiagnostic']=True
+    if a.display_diagnostic:context.update(displayDiagnostic=True,displayDiagnosticCase=a.case_number)
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
