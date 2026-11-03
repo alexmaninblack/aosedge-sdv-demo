@@ -164,3 +164,10 @@ scheduled tab click. First functional availability, fresh matched-frame proof,
 the independent sustained-outage limit and all memory/duration gates remain
 separate requirements; a correctly displayed unavailable result is not a blank
 or broken document and is never relabelled as available.
+
+The native evidence reader selects the original DOM `state` group with
+`AXApplicationStatus` semantics and reads its current text children in one
+accessibility request. The page replaces those children at refresh; a saved
+whole-tree text reference is not a stable status selector. Missing, duplicate
+or unknown status groups still fail closed. This observer-only correction
+changes neither the Presenter nor the independent analysis/freshness gates.

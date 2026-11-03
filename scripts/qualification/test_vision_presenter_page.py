@@ -14,7 +14,7 @@ import vision_presenter_page as p
 
 def view(state='AVAILABLE',extra=()):
     return dict(text={p.HEADER:['Vision Pilot'],p.PLATFORM:['Analysis',state,'Overview','Perception','Assessment',*extra]},
-                webAreas={p.HEADER:1,p.PLATFORM:1})
+                webAreas={p.HEADER:1,p.PLATFORM:1},analysisCards=[state])
 
 
 class PresenterPageTests(unittest.TestCase):
@@ -31,6 +31,25 @@ class PresenterPageTests(unittest.TestCase):
         for value in (view('UNKNOWN',extra=['AVAILABLE']),dict(text={p.HEADER:['Vision Pilot'],p.PLATFORM:['AVAILABLE','Overview','Perception','Assessment']},webAreas={})):
             with patch.object(p,'inspect',return_value=value),patch.object(p.time,'sleep'),patch.object(p.time,'monotonic',side_effect=itertools.count()):
                 with self.assertRaisesRegex(h.Error,'VISIBLE_CONTENT_NOT_CONFIRMED'):p.await_content(123,timeout=3)
+
+    def test_replaced_text_child_does_not_erase_the_exact_live_status_group(self):
+        value=view('UNAVAILABLE');value['text'][p.PLATFORM].remove('UNAVAILABLE')
+        with patch.object(p,'inspect',return_value=value):
+            self.assertEqual(p.analysis_state(p.await_content(123)),'UNAVAILABLE')
+
+    def test_missing_duplicate_or_invalid_status_groups_fail_closed(self):
+        for cards in ([],['AVAILABLE','AVAILABLE'],[''],['UNKNOWN']):
+            self.assertIsNone(p.analysis_state(dict(view(),analysisCards=cards)))
+
+    def test_state_read_is_scoped_to_the_original_dom_status_group(self):
+        rows=p.PLATFORM+'|AXApplicationStatus|UNAVAILABLE\n'+p.HEADER+'|AXApplicationStatus|AVAILABLE\n'+p.PLATFORM+'|AXStaticText|AVAILABLE\n'
+        with patch.object(p.subprocess,'run',return_value=subprocess.CompletedProcess([],0,rows,'')) as read:
+            result=p.inspect(123)
+        self.assertEqual(result['analysisCards'],['UNAVAILABLE']);self.assertEqual(p.analysis_state(result),'UNAVAILABLE')
+        script=read.call_args.args[0][-1]
+        self.assertIn('"AXDOMIdentifier" of e is "state"',script)
+        self.assertIn('"AXSubrole" of e is "AXApplicationStatus"',script)
+        self.assertIn('"AXValue" of static texts of e',script)
 
     def test_initial_native_adoption_is_observed_before_tab_inputs(self):
         clock=iter(range(100));reads=[]

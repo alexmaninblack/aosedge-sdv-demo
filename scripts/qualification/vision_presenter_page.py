@@ -28,6 +28,18 @@ set roleName to ""
 try
 set roleName to value of attribute "AXRole" of e
 end try
+if windowName is "Demo Presenter — Platform" and roleName is "AXGroup" then
+try
+if value of attribute "AXDOMIdentifier" of e is "state" and value of attribute "AXSubrole" of e is "AXApplicationStatus" then
+-- The status group is stable; render() replaces its text child every 200 ms.
+-- Read its current children in one event, not an old entire-contents reference.
+set statusValues to value of attribute "AXValue" of static texts of e
+set statusText to ""
+if (count statusValues) is 1 then set statusText to item 1 of statusValues as text
+set end of observedItems to windowName & "|AXApplicationStatus|" & statusText
+end if
+end try
+end if
 if roleName is in {"AXWebArea", "AXStaticText", "AXHeading", "AXButton", "AXRadioButton"} then
 set labelText to ""
 repeat with attributeName in {"AXTitle", "AXValue", "AXDescription"}
@@ -51,13 +63,14 @@ end tell'''.replace('PID',str(pid))
     result=subprocess.run(['/usr/bin/osascript','-e',script],capture_output=True,text=True,timeout=15)
     if result.returncode!=0 or len(result.stdout)>=65536:
         error=h.Error('PRESENTER_NATIVE_AX_READ_FAILED');error.native_diagnostic=dict(exit=result.returncode,diagnostic=result.stderr[:1800]);raise error
-    records={HEADER:[],PLATFORM:[]};web={HEADER:0,PLATFORM:0}
+    records={HEADER:[],PLATFORM:[]};web={HEADER:0,PLATFORM:0};statuses=[]
     for row in result.stdout.splitlines():
         parts=row.split('|',2)
         if len(parts)!=3 or parts[0] not in records:continue
-        if parts[1]=='AXWebArea':web[parts[0]]+=1
+        if parts[1]=='AXApplicationStatus' and parts[0]==PLATFORM:statuses.append(parts[2].strip())
+        elif parts[1]=='AXWebArea':web[parts[0]]+=1
         elif parts[2].strip():records[parts[0]].append(parts[2].strip())
-    return dict(text=records,webAreas=web)
+    return dict(text=records,webAreas=web,analysisCards=statuses)
 
 
 def contains(view,window,words):
@@ -66,10 +79,8 @@ def contains(view,window,words):
 
 
 def analysis_state(view):
-    rows=view['text'][PLATFORM]
-    for index,text in enumerate(rows[:-1]):
-        if text=='Analysis' and rows[index+1] in ANALYSIS_STATES:return rows[index+1]
-    return None
+    cards=view.get('analysisCards',[])
+    return cards[0] if len(cards)==1 and cards[0] in ANALYSIS_STATES else None
 
 
 def await_content(pid,words=('Overview','Perception','Assessment'),timeout=18,expected_state=None,settle_seconds=0):
