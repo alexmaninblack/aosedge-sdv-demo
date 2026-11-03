@@ -12,6 +12,44 @@ import vision_services_review as review
 
 
 class VisionSoakTests(unittest.TestCase):
+    def test_clean_soak_projects_closed_metadata_and_never_hides_recovery(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);p=root/'events.jsonl'
+            p.write_text(json.dumps(dict(source='keyboard',message='PRIVATE'))+'\n')
+            cursor=s.DisplayEvidenceCursor(p);self.assertEqual(cursor.read(),[])
+            with p.open('a') as out:
+                out.write(json.dumps(dict(source='other',message='VISION_FEED_RECOVERY attempt=1'))+'\n')
+            self.assertEqual(cursor.read(),[])
+            with p.open('a') as out:
+                out.write(json.dumps(dict(source='keyboard',message='VISION_FEED_RECOVERY attempt=1',privateKey='PRIVATE'))+'\n')
+            with self.assertRaisesRegex(h.Error,'UNEXPECTED_DISPLAY_RECOVERY'):s.clean_display(cursor,root)
+            finding=(root/'display-transport-finding.json').read_text()
+            self.assertNotIn('PRIVATE',finding);self.assertIn('attempt=1',finding)
+            self.assertEqual(cursor.read(),[])
+
+    def test_display_evidence_rejects_replacement_and_symlink(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);p=root/'log';p.write_text('{}\n')
+            cursor=s.DisplayEvidenceCursor(p);cursor.read()
+            p.rename(root/'old');p.write_text('{}\n')
+            with self.assertRaisesRegex(h.Error,'CHANGED'):cursor.read()
+            link=root/'link';link.symlink_to(p)
+            with self.assertRaisesRegex(h.Error,'UNSAFE'):s.DisplayEvidenceCursor(link).read()
+
+    def test_new_soak_requires_unmodified_native_ui_proof_and_signed_recovery_host(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            for n in ('vision-display-recovery-fixture-04','vision-native-display-diagnostic-04','vision-services-host-15'):(root/n).mkdir()
+            fixture=dict(outcome='PASS_NATIVE_RECOVERY_FIXTURE_NOT_LIVE_ACCEPTANCE',transientReparenting=False,journalsUnchanged=True,
+                nativeStopped=True,ownedFeedAbsent=True,manualSemanticPress=True,ownerOverlap=False,recovered=dict(geometryChanged=False,oldDuringRecovery=False))
+            path=root/'vision-display-recovery-fixture-04/result.json';h.atomic(path,fixture)
+            h.atomic(root/'vision-native-display-diagnostic-04/result.json',dict(cleanup=dict(stopped=True),diagnostic=dict(feedLossObserved=True,
+                exitEvents=[dict(code='VISION_FEED_FAILURE WRITE_DEADLINE errno=0')])))
+            h.atomic(root/'vision-services-host-15/result.json',dict(signatureVerified=True,retainedJournalsUnchanged=True,sameVmAndUnit=True,manifestSha256='new'))
+            review.reconcile_display_recovery(root,dict(host=dict(manifestSha256='old')))
+            h.atomic(path,dict(fixture,transientReparenting=True))
+            with self.assertRaisesRegex(h.Error,'RECOVERY_NOT_PROVEN'):review.reconcile_display_recovery(root,dict(host=dict(manifestSha256='old')))
+
     def test_native_pacing_retry_requires_new_signed_host_and_delay_negative(self):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);(root/'vision-native-display-diagnostic-01').mkdir();(root/'vision-services-host-13').mkdir()
