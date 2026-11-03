@@ -260,6 +260,10 @@ def worker(path):
                 from vision_services_soak import run as soak
                 out['stability']=stage('three-hour-api-native-ui-soak',lambda:soak(app,native,workspace,root,c['stabilitySoakSeconds']))
                 out['outcome']='PASS_RETAINED_VISION_API_UI_STABILITY'
+            elif c.get('displayDiagnostic'):
+                from vision_display_diagnostic import run as diagnose
+                out['diagnostic']=stage('bounded-native-display-diagnostic',lambda:diagnose(app,native,workspace,root))
+                out['outcome']='DIAGNOSTIC_SESSION_ENDED'
             else:
                 while not (root/'stop.request').exists():
                     owners(app,native,workspace);time.sleep(2)
@@ -286,20 +290,25 @@ def worker(path):
             out['cleanup']['retainedJournalsUnchanged']=all((p/JOURNAL).read_bytes()==raw for p,raw in retained.items())
         if awake is not None:awake.terminate();awake.wait(timeout=5);out['cleanup']['awakeHelperStopped']=True
         out['seconds']=round(time.monotonic()-began,2);h.atomic(root/'result.json',out);print(json.dumps(out),flush=True)
-    return 0 if out['outcome'] in ('VISUAL_REVIEW_SESSION_ENDED','PASS_RETAINED_VISION_API_UI_STABILITY') and all(out['cleanup'].values()) else 1
+    return 0 if out['outcome'] in ('VISUAL_REVIEW_SESSION_ENDED','PASS_RETAINED_VISION_API_UI_STABILITY','DIAGNOSTIC_SESSION_ENDED') and all(out['cleanup'].values()) else 1
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
-    if a.stability_soak:a.native_display=True
-    c=configuration(a.config);records=Path(c['records'])/(('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    if a.stability_soak or a.display_diagnostic:a.native_display=True
+    h.require(not (a.stability_soak and a.display_diagnostic),'REVIEW_DIAGNOSTIC_IS_NOT_A_SOAK')
+    c=configuration(a.config);records=Path(c['records'])/('vision-native-display-diagnostic-01' if a.display_diagnostic else ('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
-    if a.stability_soak:
+    if a.display_diagnostic:
+        failed=json.loads((Path(c['records'])/'vision-native-stability-soak-06/result.json').read_bytes())
+        h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
+            and all(failed['cleanup'].values()),'REVIEW_DISPLAY_FAILURE_NOT_RECONCILED')
+    elif a.stability_soak:
         previous=json.loads((Path(c['records'])/'vision-native-driving-review-05/result.json').read_bytes())
         h.require(all(previous['cleanup'].values()) and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED','REVIEW_PREVIOUS_SESSION_NOT_STOPPED')
         if a.stability_attempt>1:
@@ -335,32 +344,34 @@ def main():
     here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
     files.append(here/'vision_presenter_page.py')
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
+    if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-12' if a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
         h.require(camera['outcome']=='PASS_SAME_VISION_NATIVE_CAMERA_013_UPDATE' and camera['dataPreserved']
             and all(camera['cleanup'].values()),'REVIEW_NATIVE_CAMERA_DELIVERY_REQUIRED')
-        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3 or a.stability_soak)
+        context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3 or a.stability_soak or a.display_diagnostic)
     if a.stability_soak:context['stabilitySoakSeconds']=10800
+    if a.display_diagnostic:context['displayDiagnostic']=True
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
-    if a.stability_soak:
+    if a.stability_soak or a.display_diagnostic:
         # The M4 owns the entire scenario and output. A disconnected observer
         # cannot break the run's stdout or remove its cleanup owner.
-        h.atomic(records/'worker-launch-intent.json',dict(action='launch-owned-m4-worker-once',attemptOnce=True,requiredSoakSeconds=10800))
+        h.atomic(records/'worker-launch-intent.json',dict(action='launch-owned-m4-worker-once',attemptOnce=True,requiredSoakSeconds=context.get('stabilitySoakSeconds',0)))
         code='''from pathlib import Path
 import json,subprocess,os
 p=Path(REMOTE)
 with (p/'worker-progress.jsonl').open('x') as log,(p/'worker-error.log').open('x') as error:
  os.chmod(p/'worker-progress.jsonl',0o600);os.chmod(p/'worker-error.log',0o600)
  worker=subprocess.Popen([PY,'-I','-B',str(p/'vision_services_review.py'),'--worker',str(p/'context.json')],stdin=subprocess.DEVNULL,stdout=log,stderr=error,start_new_session=True,close_fds=True)
- value=dict(pid=worker.pid,scenario=p.name,requiredSoakSeconds=10800)
+ value=dict(pid=worker.pid,scenario=p.name,requiredSoakSeconds=SECONDS)
  with (p/'worker-owner.json').open('x') as target:json.dump(value,target)
 print(json.dumps(value))
-'''.replace('REMOTE',repr(str(remote))).replace('PY',repr(py))
+'''.replace('REMOTE',repr(str(remote))).replace('PY',repr(py)).replace('SECONDS',str(context.get('stabilitySoakSeconds',0)))
         owner=json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));h.atomic(records/'worker-owner.json',owner)
         last=None
         poll='''from pathlib import Path
@@ -384,7 +395,7 @@ print(json.dumps(out))
                     log.write(json.dumps(progress)+'\n');log.flush();print(json.dumps(progress),flush=True);last=progress
                 if 'result' in snapshot:
                     result=snapshot['result'];h.atomic(records/'result.json',result)
-                    return 0 if result['outcome']=='PASS_RETAINED_VISION_API_UI_STABILITY' and all(result['cleanup'].values()) else 1
+                    return 0 if result['outcome'] in ('PASS_RETAINED_VISION_API_UI_STABILITY','DIAGNOSTIC_SESSION_ENDED') and all(result['cleanup'].values()) else 1
                 time.sleep(15)
     proc=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/Path(__file__).name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     with (records/'progress.jsonl').open('x') as log:
