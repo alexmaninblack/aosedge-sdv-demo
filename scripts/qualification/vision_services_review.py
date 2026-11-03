@@ -130,6 +130,28 @@ def reconcile_linear_scan(records,prior):
         and host['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_LINEAR_SCAN_NOT_PROVEN')
 
 
+def freshness_diagnostic_evidence(records):
+    """Localize a different boundary on unchanged bytes, not another soak."""
+    old=records/'vision-native-stability-soak-09'
+    result=json.loads((old/'result.json').read_bytes())
+    prior=json.loads((old/'context.json').read_bytes())
+    stopped=json.loads((old/'independent-stop.json').read_bytes())
+    ui=json.loads((old/'stability-soak/ui-02/native-display-proof.json').read_bytes())
+    ax=json.loads((old/'stability-soak/ui-02/native-ax-diagnostic.json').read_bytes())
+    host=json.loads((records/'vision-services-host-16/result.json').read_bytes())
+    h.require(result['outcome']=='NOT_COMPLETE' and result['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
+        and all(result['cleanup'].values()) and not result['acceptanceClaimed']
+        and ui['uniqueMatchedFrames']==8 and not ui['nativeWindowIdentityVerified']
+        and all(700<=v['ageMs']<=1000 for v in ui['samples'])
+        and ax['exit']==0 and ax['stdout'].strip()=='WAITING_FOR_FRESH_NATIVE_CAMERA'
+        and all(stopped.get(k) is True for k in ('sameUnit','sameVm','ownedCommandsAbsent',
+            'ownedNativeAbsent','ownedQemuAbsent','ownedFeedAbsent','diskPresent'))
+        and stopped['sourceState']==stopped['vmState']=='STOPPED' and all(stopped['portsFree'].values())
+        and host['signatureVerified'] and host['retainedJournalsUnchanged'] and host['sameVmAndUnit']
+        and host['manifestSha256']==prior['host']['manifestSha256'],
+        'REVIEW_FRESHNESS_DIAGNOSTIC_EVIDENCE_REQUIRED')
+
+
 def native_display_proof(app,native,records):
     """Read real native frames, then independently inspect the actual AX view."""
     from aosedge_demo_orchestrator.environment import JOURNAL
@@ -390,14 +412,16 @@ def main():
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
     if a.display_diagnostic:
-        h.require(a.case_number in (1,2,3,4),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
-        failed=json.loads((Path(c['records'])/('vision-native-stability-soak-06' if a.case_number==1 else 'vision-native-stability-soak-07')/'result.json').read_bytes())
-        h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
-            and all(failed['cleanup'].values()),'REVIEW_DISPLAY_FAILURE_NOT_RECONCILED')
-        if a.case_number>=2:
+        h.require(a.case_number in (1,2,3,4,5),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
+        if a.case_number==5:freshness_diagnostic_evidence(Path(c['records']))
+        else:
+            failed=json.loads((Path(c['records'])/('vision-native-stability-soak-06' if a.case_number==1 else 'vision-native-stability-soak-07')/'result.json').read_bytes())
+            h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
+                and all(failed['cleanup'].values()),'REVIEW_DISPLAY_FAILURE_NOT_RECONCILED')
+        if 2<=a.case_number<=4:
             previous=json.loads((Path(c['records'])/('vision-native-display-diagnostic-%02d'%(a.case_number-1))/'result.json').read_bytes())
             h.require(previous['outcome']=='DIAGNOSTIC_SESSION_ENDED' and all(previous['cleanup'].values()),'REVIEW_PREVIOUS_DIAGNOSTIC_NOT_STOPPED')
-        if a.case_number>=3:
+        if 3<=a.case_number<=4:
             old=json.loads((Path(c['records'])/'vision-native-display-diagnostic-02/collected-results.json').read_bytes())
             h.require(old['display-diagnostic-result.json']['feedLossObserved'] and old['display-diagnostic-result.json']['missingFeedSamples']>0,
                 'REVIEW_FEED_LIFETIME_EVIDENCE_REQUIRED')
@@ -447,7 +471,7 @@ def main():
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-16' if a.stability_soak and a.stability_attempt==9 else 'vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-16' if a.stability_soak and a.stability_attempt==9 or a.display_diagnostic and a.case_number==5 else 'vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
