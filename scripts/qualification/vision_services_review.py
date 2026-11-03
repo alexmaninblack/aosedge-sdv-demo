@@ -281,9 +281,16 @@ def main():
         if a.stability_attempt>1:
             previous_root=Path(c['records'])/('vision-native-stability-soak-%02d'%(a.stability_attempt-1))
             failed=json.loads((previous_root/'result.json').read_bytes());prior=json.loads((previous_root/'context.json').read_bytes())
-            h.require(failed['outcome']=='NOT_COMPLETE' and failed.get('code') in ('VISION_NATIVE_DISPLAY_INPUT_FAILED','VISION_NATIVE_DISPLAY_EFFECT_UNCONFIRMED')
-                and all(failed['cleanup'].values()) and prior['files']['vision_native_controls.py']!=h.digest(Path(__file__).with_name('vision_native_controls.py')),
-                'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
+            h.require(failed['outcome']=='NOT_COMPLETE' and all(failed['cleanup'].values()),'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
+            if failed.get('code')=='HOST_RUNTIME_UNDECLARED_FILE':
+                restored=json.loads((Path(c['records'])/'host-runtime-bytecode-restore-01.json').read_bytes())
+                h.require(restored['outcome']=='PASS_OWNED_BYTECODE_REMOVED_AND_STOCK_RUNTIME_REVERIFIED'
+                    and restored['removedFiles']==3 and restored['allDeclaredPythonFilesReverified']
+                    and restored['vmAndHealthJournalsUnchanged'],'REVIEW_RUNTIME_NOT_RESTORED')
+            else:
+                h.require(failed.get('code') in ('VISION_NATIVE_DISPLAY_INPUT_FAILED','VISION_NATIVE_DISPLAY_EFFECT_UNCONFIRMED')
+                    and prior['files']['vision_native_controls.py']!=h.digest(Path(__file__).with_name('vision_native_controls.py')),
+                    'REVIEW_HARNESS_FAILURE_NOT_RECONCILED')
     elif a.case_number>1:
         previous=json.loads((records.parent/('vision-native-driving-review-%02d'%(a.case_number-1))/'result.json').read_bytes())
         h.require(a.native_display and all(previous['cleanup'].values()) and (
