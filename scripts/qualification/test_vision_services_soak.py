@@ -12,6 +12,21 @@ import vision_services_review as review
 
 
 class VisionSoakTests(unittest.TestCase):
+    def test_native_pacing_retry_requires_new_signed_host_and_delay_negative(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);(root/'vision-native-display-diagnostic-01').mkdir();(root/'vision-services-host-13').mkdir()
+            proof=dict(outcome='PASS_REAL_PULL_READER_PACING_AND_DELAY_NEGATIVE',before=dict(fresh=1),after=dict(fresh=20,received=20),delayed=dict(fresh=0),maximumCaptureAgeMs=1000)
+            h.atomic(root/'vision-native-pacing-proof-01.json',proof)
+            h.atomic(root/'vision-native-display-diagnostic-01/collected-results.json',{'result.json':dict(outcome='DIAGNOSTIC_SESSION_ENDED',cleanup=dict(stopped=True))})
+            h.atomic(root/'vision-native-display-diagnostic-01/independent-stop.json',dict(stopped=True,portsFree={'18080':True}))
+            host=root/'vision-services-host-13/result.json';successor=dict(signatureVerified=True,retainedJournalsUnchanged=True,manifestSha256='new')
+            prior=dict(host=dict(manifestSha256='old'));h.atomic(host,successor)
+            review.reconcile_native_freshness_failure(prior,root)
+            h.atomic(host,dict(successor,manifestSha256='old'))
+            with self.assertRaisesRegex(h.Error,'PACING_FAILURE_NOT_RECONCILED'):review.reconcile_native_freshness_failure(prior,root)
+            h.atomic(host,successor);proof['delayed']['fresh']=1;h.atomic(root/'vision-native-pacing-proof-01.json',proof)
+            with self.assertRaisesRegex(h.Error,'PACING_FAILURE_NOT_RECONCILED'):review.reconcile_native_freshness_failure(prior,root)
+
     def test_new_soak_requires_matching_live_ax_reader_proof_and_cleanup(self):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);prior=root/'previous';prior.mkdir()

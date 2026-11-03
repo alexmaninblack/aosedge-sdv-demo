@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.11 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.12 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -141,6 +141,15 @@ temporaries after each complete sample. Keep the latest decoded packet alive
 through explicit Swift ownership, not by retaining the worker's temporary
 objects for its entire session. Real large-JPEG memory regression must accompany
 the parser/short-line tests; tiny unavailable messages do not cover this path.
+
+Native pull requests follow the producer's existing five-Hz cadence. Wait
+between completed reads, before starting the next request's monotonic clock;
+do not issue the next request immediately into the previous producer sleep.
+Continue counting the entire actual request/decode interval, producer write
+allowance and main-thread delivery delay against the unchanged one-second age.
+Late-frame regression covers both fresh delivery and deliberately delayed
+rejection. No age subtraction, queue, stale-image grace or lifecycle restart
+is added.
 
 Readiness of a native-display Vision Source requires its exact Driving Control
 child, simulator and runner plus the existing fresh controller observation.
