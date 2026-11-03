@@ -444,6 +444,12 @@ showing them as unavailable. Native Driving Control gains a fixed-size Vision
 page without moving driving controls or changing keyboard/Safe Stop semantics.
 Preserve the existing icon system and fingerprint-only browser identities.
 
+The accepted [native display recovery contract](../../planning/active/vision-driving-control.md#bounded-display-channel-recovery)
+permits only three bounded read-only helper retries for confirmed write-deadline
+exit, with immediate invalidation, fresh delivery generations and an explicit
+manual reset after exhaustion. Source, VM, models, controls and browser authority
+are unchanged; neither freshness limits nor clean-soak criteria are relaxed.
+
 Perception and Assessment have independent SOTA lifecycles and an explicit
 compatibility contract. Demonstrate one compatible independent update of each
 service. A mismatched schema/model/calibration profile blocks valid output;

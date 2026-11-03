@@ -412,6 +412,13 @@ and [service packet](../planning/active/vision-services-native-delivery.md).
 | <a id="sys-vis-015"></a>`SYS-VIS-015` | Verified bounded closures | Both Linux ARM64 service closures shall validate paths/links/files/digests/licenses and exact dependencies. Only the dedicated Perception profile may use a 512-MiB extracted ceiling; other guards remain unchanged. Measure native quotas and fit without increasing the fixed VM resources. | `T,I,A` | `CMP-VPER`, `CMP-VASM`, `CMP-ORCH`; closure/SBOM/quota/performance cases |
 | <a id="sys-vis-016"></a>`SYS-VIS-016` | Same-VM delivery and honest proof | One scenario shall preserve Vision identity/store/data and all retained instances, prove actual native execution/restart/revocation/independent SOTA and API/UI separately, reconcile unknown writes without replay, and verify owned shutdown. No Main promotion, reset or CARLA/Main Factory rebuild is inferred. | `T,I,A` | `CMP-ORCH`, `CMP-VPER`, `CMP-VASM`, `CMP-VEX`; named scenario/retained-state checks |
 
+The [native display recovery packet](../planning/active/vision-driving-control.md#bounded-display-channel-recovery)
+refines `SYS-VIS-014` and `SYS-VIS-016`: three confirmed write-deadline-only
+helper retries at 0.5/2/5 seconds, no automatic budget reset, explicit native
+manual reset after exhaustion, no old-generation/frame replay and no Source,
+VM, model or control recovery. Original age/bounds and independent cleanup
+remain mandatory. Fault-injection recovery is not a clean uninterrupted soak.
+
 ## Gap Coverage Matrix
 
 | Gap | Governing system requirements |

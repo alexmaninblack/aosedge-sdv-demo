@@ -3710,6 +3710,12 @@ required Perception/Assessment or full Vision E2E gates.
 <a id="d4-031-native-vision-services"></a>
 ### D4-031 — Native Vision service exchange and delivery
 
+- Native display lifecycle follows the operator-accepted
+  [bounded recovery contract](../planning/active/vision-driving-control.md#bounded-display-channel-recovery)
+  of 2026-11-03: three write-deadline-only native helper attempts, fresh pipes/
+  delivery generation, manual reset after exhaustion and unchanged age/limits.
+  No Source/VM/model/control restart, protocol/access retry or browser authority
+  is introduced. Recovery proof and clean three-hour stability remain separate.
 - State: `DECIDED`, accepted in full by the operator on 2026-11-01.
 - Authority: [native service packet](../planning/active/vision-services-native-delivery.md),
   [ADR 0019](../architecture/decisions/0019-vision-pilot-single-node-lab.md) and
