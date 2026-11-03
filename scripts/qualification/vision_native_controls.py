@@ -31,6 +31,11 @@ end try
 try
 set itemTitle to value of attribute "AXTitle" of e
 end try
+if itemTitle is missing value or itemTitle is "" then
+try
+set itemTitle to value of attribute "AXDescription" of e
+end try
+end if
 try
 set itemRole to value of attribute "AXRole" of e
 end try
