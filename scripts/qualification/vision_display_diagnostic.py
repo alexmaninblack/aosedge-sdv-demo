@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Bounded same-VM display diagnosis, not soak or functional acceptance."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -32,7 +33,7 @@ end tell'''.replace('PID',str(pid))
 
 
 def plan(case):
-    h.require(case in (1,2),'VISION_DIAGNOSTIC_CASE_INVALID')
+    h.require(case in (1,2,3),'VISION_DIAGNOSTIC_CASE_INVALID')
     return (210,[30,110],1) if case==1 else (1200,[0,900],5)
 
 
@@ -43,6 +44,21 @@ def feed_children(rows,pid,assignment):
         if len(parts)==6 and int(parts[1])==pid and 'native_vision_feed.py' in parts[5] and ('--socket '+assignment+' ') in parts[5]+' ':
             found.append(dict(pid=int(parts[0]),cpuPercent=float(parts[2]),rssBytes=int(parts[3])*1024,state=parts[4]))
     return found
+
+
+def fixed_exit_events(path):
+    if not path.is_file():return []
+    h.require(not path.is_symlink(),'VISION_DIAGNOSTIC_LOG_UNSAFE')
+    with path.open('rb') as stream:
+        stream.seek(max(0,path.stat().st_size-131072));lines=stream.read(131072).decode(errors='replace').splitlines()
+    observed=[]
+    pattern=r'VISION_FEED_(?:FAILURE (?:REQUEST|WRITE_DEADLINE|PIPE_CLOSED|STOP_DURING_WRITE|IO|INTERNAL) errno=[0-9]{1,4}|CHILD_EXIT status=-?[0-9]{1,3} reason=[12]|READER_(?:EOF|LIMIT|FRAMING))'
+    for line in lines:
+        try:value=json.loads(line)
+        except ValueError:continue
+        if isinstance(value,dict) and value.get('source')=='keyboard' and isinstance(value.get('message'),str) and re.fullmatch(pattern,value['message']):
+            observed.append(dict(code=value['message']))
+    return observed[-8:]
 
 
 def run(app,native,workspace,root,case=1):
@@ -71,6 +87,7 @@ def run(app,native,workspace,root,case=1):
         if not sample['feedPids']:
             if lost_at is None:
                 lost_at=time.monotonic();h.atomic(root/'display-feed-loss.json',observe(with_camera=True))
+                h.atomic(root/'display-feed-exit-events.json',fixed_exit_events(native/source['runDirectory']/'events.jsonl'))
             if time.monotonic()-lost_at>=30:break
         if rounds<len(offsets) and time.monotonic()-began>=offsets[rounds]:
             probe=root/('display-probe-%02d'%rounds);probe.mkdir(mode=0o700)
@@ -86,5 +103,6 @@ def run(app,native,workspace,root,case=1):
     result=dict(outcome='DISPLAY_DIAGNOSTIC_COLLECTED_NOT_ACCEPTANCE',seconds=round(time.monotonic()-began,2),samples=samples,probes=probes,
         matchedUiSamples=sum(v['camera']=='MATCHED' for v in samples),missingFeedSamples=sum(not v['feedPids'] for v in samples),
         requiredObservationSeconds=duration,probeOffsets=offsets,quietPhaseAxReads=case==1,feedLossObserved=lost_at is not None,
+        exitEvents=fixed_exit_events(native/source['runDirectory']/'events.jsonl'),
         sameOwners=True,acceptanceClaimed=False,fullSecurityQualified=False)
     h.atomic(root/'display-diagnostic-result.json',result);return result
