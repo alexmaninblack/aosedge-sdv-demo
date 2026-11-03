@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import os
 import signal
+import re
 import subprocess
 import time
 from urllib.request import urlopen
@@ -18,6 +19,8 @@ def owners(app,native,workspace):
     found['drivingControl']=driver.vision_ui_process(source)
     found['presenter']=driver.live_process(workspace.configuration()['presenterCommand'])
     h.require(all(found.values()),'VISION_LIVE_OWNER_LOST')
+    desktop=subprocess.check_output(['/usr/sbin/ioreg','-n','Root','-d1'],text=True,timeout=5)
+    h.require(not re.search('CGSSessionScreenIsLocked[^\r\n]{0,16}Yes',desktop),'VISION_SOAK_DESKTOP_LOCKED')
     return found
 
 
