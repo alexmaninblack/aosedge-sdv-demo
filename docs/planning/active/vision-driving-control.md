@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.12 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.13 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -150,6 +150,12 @@ allowance and main-thread delivery delay against the unchanged one-second age.
 Late-frame regression covers both fresh delivery and deliberately delayed
 rejection. No age subtraction, queue, stale-image grace or lifecycle restart
 is added.
+
+Terminal feed diagnostics use the runner's existing captured stderr only:
+closed stage names, bounded errno, child exit status/reason and terminal reader
+EOF/limit/framing. Emit no packet, image, identity, path or exception text, and
+add no file, browser field, listener or restart. These observations distinguish
+the cause of a lost display child; they do not make that loss acceptable.
 
 Readiness of a native-display Vision Source requires its exact Driving Control
 child, simulator and runner plus the existing fresh controller observation.

@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: 2026 maninblack
 # SPDX-License-Identifier: MIT
 import subprocess
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +14,20 @@ class DisplayDiagnosticTests(unittest.TestCase):
     def test_time_dependent_diagnostic_matches_soak_probe_offsets_without_quiet_ax_reads(self):
         self.assertEqual(d.plan(2),(1200,[0,900],5))
         self.assertEqual(d.plan(1),(210,[30,110],1))
-        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(3)
+        self.assertEqual(d.plan(3),(1200,[0,900],5))
+        with self.assertRaisesRegex(ValueError,'CASE_INVALID'):d.plan(4)
+
+    def test_exit_evidence_projects_only_closed_diagnostics_from_existing_keyboard_log(self):
+        with tempfile.TemporaryDirectory() as name:
+            p=Path(name)/'events.jsonl'
+            rows=[dict(source='keyboard',message='VISION_FEED_FAILURE WRITE_DEADLINE errno=0',privateKey='PRIVATE'),
+                dict(source='keyboard',message='VISION_FEED_CHILD_EXIT status=1 reason=1'),
+                dict(source='other',message='VISION_FEED_READER_EOF'),
+                dict(source='keyboard',message='VISION_FEED_PRIVATE PRIVATE'),dict(source='keyboard',message='PRIVATE')]
+            p.write_text('\n'.join(map(json.dumps,rows)))
+            observed=d.fixed_exit_events(p)
+        self.assertEqual(observed,[dict(code='VISION_FEED_FAILURE WRITE_DEADLINE errno=0'),dict(code='VISION_FEED_CHILD_EXIT status=1 reason=1')])
+        self.assertNotIn('PRIVATE',str(observed))
 
     def test_feed_process_observation_requires_exact_native_parent_and_socket(self):
         rows=['4 123 1.5 100 S python native_vision_feed.py --socket /owned/s',

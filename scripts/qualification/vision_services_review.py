@@ -321,13 +321,17 @@ def main():
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
     if a.display_diagnostic:
-        h.require(a.case_number in (1,2),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
+        h.require(a.case_number in (1,2,3),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
         failed=json.loads((Path(c['records'])/('vision-native-stability-soak-06' if a.case_number==1 else 'vision-native-stability-soak-07')/'result.json').read_bytes())
         h.require(failed['outcome']=='NOT_COMPLETE' and failed['code']=='VISION_SOAK_FRESH_NATIVE_IMAGE_NOT_CONFIRMED'
             and all(failed['cleanup'].values()),'REVIEW_DISPLAY_FAILURE_NOT_RECONCILED')
-        if a.case_number==2:
-            previous=json.loads((Path(c['records'])/'vision-native-display-diagnostic-01/result.json').read_bytes())
+        if a.case_number>=2:
+            previous=json.loads((Path(c['records'])/('vision-native-display-diagnostic-%02d'%(a.case_number-1))/'result.json').read_bytes())
             h.require(previous['outcome']=='DIAGNOSTIC_SESSION_ENDED' and all(previous['cleanup'].values()),'REVIEW_PREVIOUS_DIAGNOSTIC_NOT_STOPPED')
+        if a.case_number==3:
+            old=json.loads((Path(c['records'])/'vision-native-display-diagnostic-02/collected-results.json').read_bytes())
+            h.require(old['display-diagnostic-result.json']['feedLossObserved'] and old['display-diagnostic-result.json']['missingFeedSamples']>0,
+                'REVIEW_FEED_LIFETIME_EVIDENCE_REQUIRED')
     elif a.stability_soak:
         previous=json.loads((Path(c['records'])/'vision-native-driving-review-05/result.json').read_bytes())
         h.require(all(previous['cleanup'].values()) and previous['outcome']=='VISUAL_REVIEW_SESSION_ENDED','REVIEW_PREVIOUS_SESSION_NOT_STOPPED')
@@ -368,7 +372,7 @@ def main():
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-14' if a.display_diagnostic and a.case_number==3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
