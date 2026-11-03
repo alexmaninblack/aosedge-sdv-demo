@@ -21,6 +21,30 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import remote_harness as h
 
 
+def reconcile_page_failure(previous_root,prior,records):
+    """A new soak needs exact failure evidence and a live-proven reader fix."""
+    evidence=json.loads((previous_root/'failure-diagnostic.json').read_bytes())
+    failures=[v for k,v in evidence.items() if k.endswith('/native-page-error.json')]
+    h.require(len(failures)==1,'REVIEW_VISIBLE_STATE_FAILURE_NOT_RECONCILED')
+    view=failures[0]['details'];rows=view['text']['Demo Presenter — Platform']
+    changed=prior['files']['vision_presenter_page.py']!=h.digest(Path(__file__).with_name('vision_presenter_page.py'))
+    if 'UNAVAILABLE' in rows:
+        h.require(changed,'REVIEW_VISIBLE_STATE_FAILURE_NOT_RECONCILED')
+        return
+    # The old reader held references to text children replaced by render().
+    # Prove the corrected observer on the unchanged real M4 WKWebView before
+    # restarting the entire duration; fixture results are not live acceptance.
+    before=json.loads((records/'vision-presenter-ax-fixture-04/observation.json').read_bytes())['result']
+    after=json.loads((records/'vision-presenter-ax-fixture-06/observation.json').read_bytes())['result']
+    h.require('Analysis' in rows and 'RESULT STALE' in rows and changed
+        and any(v['analysis'] is None for v in before['originalReader'])
+        and after['completeStateReads']==len(after['reader'])==20
+        and after['readerSha256']==h.digest(Path(__file__).with_name('vision_presenter_page.py'))
+        and after['nativeStopped'] and after['serverStopped'] and after['allJournalsUnchanged']
+        and after['syntheticOnly'] and not after['acceptanceClaimed'],
+        'REVIEW_AX_REPLACEMENT_FAILURE_NOT_RECONCILED')
+
+
 def native_display_proof(app,native,records):
     """Read real native frames, then independently inspect the actual AX view."""
     from aosedge_demo_orchestrator.environment import JOURNAL
@@ -266,7 +290,7 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     if a.stability_soak:a.native_display=True
@@ -291,12 +315,7 @@ def main():
                     and successor['signatureVerified'] and successor['retainedJournalsUnchanged']
                     and successor['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_MEMORY_FAILURE_NOT_FIXED')
             elif failed.get('code')=='PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED':
-                evidence=json.loads((previous_root/'failure-diagnostic.json').read_bytes())
-                view=evidence['stability-soak/ui-03/native-page-error.json']['details']
-                h.require('UNAVAILABLE' in view['text']['Demo Presenter — Platform']
-                    and not any(key.endswith('-intent.json') for key in evidence)
-                    and prior['files']['vision_presenter_page.py']!=h.digest(Path(__file__).with_name('vision_presenter_page.py')),
-                    'REVIEW_VISIBLE_STATE_FAILURE_NOT_RECONCILED')
+                reconcile_page_failure(previous_root,prior,Path(c['records']))
             elif failed.get('code')=='HOST_RUNTIME_UNDECLARED_FILE':
                 restored=json.loads((Path(c['records'])/'host-runtime-bytecode-restore-01.json').read_bytes())
                 h.require(restored['outcome']=='PASS_OWNED_BYTECODE_REMOVED_AND_STOCK_RUNTIME_REVERIFIED'

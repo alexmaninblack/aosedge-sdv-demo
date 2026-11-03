@@ -8,9 +8,25 @@ from unittest.mock import Mock,patch
 import remote_harness as h
 import vision_services_soak as s
 import vision_native_controls as ui
+import vision_services_review as review
 
 
 class VisionSoakTests(unittest.TestCase):
+    def test_new_soak_requires_matching_live_ax_reader_proof_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);prior=root/'previous';prior.mkdir()
+            h.atomic(prior/'failure-diagnostic.json',{'stability-soak/ui-01/native-page-error.json':dict(details=dict(text={'Demo Presenter — Platform':['Analysis','RESULT STALE']}))})
+            for case in ('04','06'):(root/('vision-presenter-ax-fixture-'+case)).mkdir()
+            h.atomic(root/'vision-presenter-ax-fixture-04/observation.json',dict(result=dict(originalReader=[dict(analysis=None)])))
+            after=dict(completeStateReads=20,reader=[{}]*20,readerSha256='new',nativeStopped=True,serverStopped=True,allJournalsUnchanged=True,syntheticOnly=True,acceptanceClaimed=False)
+            path=root/'vision-presenter-ax-fixture-06/observation.json'
+            with patch.object(h,'digest',return_value='new'):
+                h.atomic(path,dict(result=after));review.reconcile_page_failure(prior,dict(files={'vision_presenter_page.py':'old'}),root)
+                for key,value in (('completeStateReads',19),('readerSha256','different'),('nativeStopped',False),('allJournalsUnchanged',False)):
+                    h.atomic(path,dict(result=dict(after,**{key:value})))
+                    with self.assertRaisesRegex(h.Error,'AX_REPLACEMENT_FAILURE_NOT_RECONCILED'):
+                        review.reconcile_page_failure(prior,dict(files={'vision_presenter_page.py':'old'}),root)
+
     def test_no_shortened_soak_can_pass(self):
         with self.assertRaisesRegex(h.Error,'THREE_HOURS'):s.run(None,None,None,None,1800)
 
