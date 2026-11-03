@@ -157,3 +157,10 @@ controls, bounded real Autopilot/Safe Stop cycles and normal shutdown. Record
 actual duration, process identity, bounded memory, fresh/stale results, new
 crashes and independently verified cleanup. Keep an explicit negative owner-loss
 proof separate from the uninterrupted soak; do not call a shortened run PASS.
+
+UI navigation/structure checks accept the actual closed Analysis-card state,
+including truthful WARMING/UNAVAILABLE. They do not demand AVAILABLE at each
+scheduled tab click. First functional availability, fresh matched-frame proof,
+the independent sustained-outage limit and all memory/duration gates remain
+separate requirements; a correctly displayed unavailable result is not a blank
+or broken document and is never relabelled as available.

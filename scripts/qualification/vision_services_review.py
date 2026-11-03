@@ -266,7 +266,7 @@ def worker(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
     if a.stability_soak:a.native_display=True
@@ -290,6 +290,13 @@ def main():
                     and after['growthBytes']<32*1024**2 and after['received']>=150
                     and successor['signatureVerified'] and successor['retainedJournalsUnchanged']
                     and successor['manifestSha256']!=prior['host']['manifestSha256'],'REVIEW_MEMORY_FAILURE_NOT_FIXED')
+            elif failed.get('code')=='PRESENTER_VISIBLE_CONTENT_NOT_CONFIRMED':
+                evidence=json.loads((previous_root/'failure-diagnostic.json').read_bytes())
+                view=evidence['stability-soak/ui-03/native-page-error.json']['details']
+                h.require('UNAVAILABLE' in view['text']['Demo Presenter — Platform']
+                    and not any(key.endswith('-intent.json') for key in evidence)
+                    and prior['files']['vision_presenter_page.py']!=h.digest(Path(__file__).with_name('vision_presenter_page.py')),
+                    'REVIEW_VISIBLE_STATE_FAILURE_NOT_RECONCILED')
             elif failed.get('code')=='HOST_RUNTIME_UNDECLARED_FILE':
                 restored=json.loads((Path(c['records'])/'host-runtime-bytecode-restore-01.json').read_bytes())
                 h.require(restored['outcome']=='PASS_OWNED_BYTECODE_REMOVED_AND_STOCK_RUNTIME_REVERIFIED'
