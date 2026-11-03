@@ -33,7 +33,8 @@ end tell'''.replace('PID',str(pid))
 
 
 def plan(case):
-    h.require(case in (1,2,3),'VISION_DIAGNOSTIC_CASE_INVALID')
+    h.require(case in (1,2,3,4),'VISION_DIAGNOSTIC_CASE_INVALID')
+    if case==4:return (3600,[0,900,1800,2700],5)
     return (210,[30,110],1) if case==1 else (1200,[0,900],5)
 
 
