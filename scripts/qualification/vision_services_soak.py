@@ -39,6 +39,7 @@ def run(app,native,workspace,root,seconds):
     with (root/'samples.jsonl').open('x') as log:
         while True:
             now=time.monotonic();elapsed=now-began
+            h.require(not (root.parent/'stop.request').exists(),'VISION_SOAK_OPERATOR_STOPPED')
             h.require(owners(app,native,workspace)==initial,'VISION_OWNER_RESTART_DURING_SOAK')
             view=api();h.require(view.get('profile')=='vision' and view.get('source',{}).get('state')=='RUNNING','VISION_API_SOURCE_NOT_RUNNING')
             vision=view.get('vision') or {};api_samples+=1
