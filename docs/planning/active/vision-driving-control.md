@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.10 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.11 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -135,6 +135,12 @@ slots and main-thread drawing. It does not repeatedly bridge NSFont attributes
 through NSString drawing. This removes the observed constant-title crash path;
 the original intermittent internal font failure is not a deterministic unit
 reproduction. Keep this distinction in qualification evidence.
+
+The persistent pull/decode work item drains Foundation/ImageIO autoreleased
+temporaries after each complete sample. Keep the latest decoded packet alive
+through explicit Swift ownership, not by retaining the worker's temporary
+objects for its entire session. Real large-JPEG memory regression must accompany
+the parser/short-line tests; tiny unavailable messages do not cover this path.
 
 Readiness of a native-display Vision Source requires its exact Driving Control
 child, simulator and runner plus the existing fresh controller observation.
