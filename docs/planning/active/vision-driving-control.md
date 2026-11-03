@@ -4,7 +4,7 @@
 # Native Driving Control — Health and Vision Compositions
 
 - Status: Operator-approved implementation packet, 2026-11-02
-- Version: 0.5
+- Version: 0.6
 - Parent: [Native Vision services](vision-services-native-delivery.md)
 - Scope: the retained M4 Vision VM and host application; SSD builds only
 
@@ -18,7 +18,7 @@ runtime Health/Vision picker or automatic profile fallback.
 
 The independent native target is `DrivingControlVision.app`, bundle identifier
 `org.aosedge.sdvlab.driving-control.vision`. The explicit signed host successor
-is 0.6.14 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
+is 0.6.15 and Camera Access successor is 0.1.3. Keep the installed Vision rootfs
 6.1.1-vision-camera.6 and both native applications 0.1.1 unchanged. The retained
 bootstrap's manufacturing image provenance is not a request to reinstall it.
 
@@ -155,6 +155,16 @@ closed stage names, bounded errno, child exit status/reason and terminal reader
 EOF/limit/framing. Emit no packet, image, identity, path or exception text, and
 add no file, browser field or listener. These observations distinguish
 the cause of a lost display child; they do not make that loss acceptable.
+
+Scan each newly received pipe chunk for the terminal newline exactly once.
+Previously accepted chunks are already newline-free; rescanning the complete
+accumulated prefix is quadratic and can exhaust the unchanged write allowance
+even for an admitted JPEG. Preserve the same total response limit, strict
+terminal-only newline, decoder, age accounting and one-sample ownership.
+The synthetic actual-producer/reader regression covers the maximum 1-MiB JPEG
+without recovery and fragmented/invalid framing separately. Removing this
+measured reader cost is not proof that every live scheduling delay is closed;
+the independent full-duration, zero-unexpected-recovery gate remains required.
 
 ### Bounded display-channel recovery
 
