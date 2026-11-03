@@ -28,10 +28,24 @@ return item 1 of observedItems
 end tell'''.replace('PID',str(pid))
     value=subprocess.run(['/usr/bin/osascript','-e',code],capture_output=True,text=True,timeout=8)
     labels={'Vision camera, original analyzed frame':'MATCHED','Vision camera image, no matched analysis':'IMAGE_ONLY','Vision camera unavailable or stale':'UNAVAILABLE'}
-    return labels.get(value.stdout.strip(),'AX_UNCONFIRMED')
+    return labels.get(value.stdout.strip(),'AX_UNCONFIRMED') if value.returncode==0 else 'AX_UNCONFIRMED'
 
 
-def run(app,native,workspace,root):
+def plan(case):
+    h.require(case in (1,2),'VISION_DIAGNOSTIC_CASE_INVALID')
+    return (210,[30,110],1) if case==1 else (1200,[0,900],5)
+
+
+def feed_children(rows,pid,assignment):
+    found=[]
+    for row in rows:
+        parts=row.strip().split(None,5)
+        if len(parts)==6 and int(parts[1])==pid and 'native_vision_feed.py' in parts[5] and ('--socket '+assignment+' ') in parts[5]+' ':
+            found.append(dict(pid=int(parts[0]),cpuPercent=float(parts[2]),rssBytes=int(parts[3])*1024,state=parts[4]))
+    return found
+
+
+def run(app,native,workspace,root,case=1):
     from aosedge_demo_orchestrator.environment import JOURNAL
     from vision_services_soak import owners,api
     from vision_services_review import native_display_proof
@@ -40,30 +54,37 @@ def run(app,native,workspace,root):
     source=json.loads((native/JOURNAL).read_bytes())['source'];runner=source['runnerCommand']
     assignment=runner[runner.index('--viss-assignment-socket')+1]
     initial=owners(app,native,workspace);pid=initial['drivingControl']
-    began=time.monotonic();next_probe=began+30;rounds=0;samples=[];probes=[]
-    def observe():
-        rows=subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-        children=[]
-        for row in rows:
-            parts=row.strip().split(None,2)
-            if len(parts)==3 and int(parts[1])==pid and 'native_vision_feed.py' in parts[2] and assignment in parts[2]:children.append(int(parts[0]))
+    duration,offsets,period=plan(case)
+    began=time.monotonic();rounds=0;samples=[];probes=[];lost_at=None
+    def observe(with_camera=False):
+        rows=subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,pcpu=,rss=,stat=,command='],text=True).splitlines()
+        children=feed_children(rows,pid,assignment)
         view=api()
-        sample=dict(seconds=round(time.monotonic()-began,2),camera=camera(pid),feedPids=children,
+        sample=dict(seconds=round(time.monotonic()-began,2),camera=camera(pid) if with_camera else 'NOT_PROBED',feedPids=[v['pid'] for v in children],feedProcesses=children,
             sourceState=view.get('source',{}).get('state'),analysisState=view.get('vision',{}).get('state'))
         samples.append(sample);h.atomic(root/'display-diagnostic-progress.json',sample)
-    while time.monotonic()-began<210:
+        return sample
+    while time.monotonic()-began<duration:
         h.require(owners(app,native,workspace)==initial,'VISION_DIAGNOSTIC_OWNER_CHANGED')
         h.require(not (root/'stop.request').exists(),'VISION_DIAGNOSTIC_OPERATOR_STOPPED')
-        observe()
-        if time.monotonic()>=next_probe and rounds<2:
-            case=root/('display-probe-%02d'%rounds);case.mkdir(mode=0o700)
-            page(workspace,case,expected_state=None);controls(pid,case)
-            observe()
-            try:proof=native_display_proof(app,native,case);probes.append(dict(round=rounds,proof=proof))
+        sample=observe(with_camera=case==1)
+        if not sample['feedPids']:
+            if lost_at is None:
+                lost_at=time.monotonic();h.atomic(root/'display-feed-loss.json',observe(with_camera=True))
+            if time.monotonic()-lost_at>=30:break
+        if rounds<len(offsets) and time.monotonic()-began>=offsets[rounds]:
+            probe=root/('display-probe-%02d'%rounds);probe.mkdir(mode=0o700)
+            before=observe(with_camera=True)
+            try:
+                page(workspace,probe,expected_state=None);controls(pid,probe)
+                proof=native_display_proof(app,native,probe);probes.append(dict(round=rounds,proof=proof))
             except h.Error as error:probes.append(dict(round=rounds,code=str(error)))
-            observe();rounds+=1;next_probe=began+110
-        time.sleep(1)
+            after=observe(with_camera=True)
+            h.atomic(probe/'feed-before-after.json',dict(before=before,after=after))
+            rounds+=1
+        time.sleep(period)
     result=dict(outcome='DISPLAY_DIAGNOSTIC_COLLECTED_NOT_ACCEPTANCE',seconds=round(time.monotonic()-began,2),samples=samples,probes=probes,
         matchedUiSamples=sum(v['camera']=='MATCHED' for v in samples),missingFeedSamples=sum(not v['feedPids'] for v in samples),
+        requiredObservationSeconds=duration,probeOffsets=offsets,quietPhaseAxReads=case==1,feedLossObserved=lost_at is not None,
         sameOwners=True,acceptanceClaimed=False,fullSecurityQualified=False)
     h.atomic(root/'display-diagnostic-result.json',result);return result
