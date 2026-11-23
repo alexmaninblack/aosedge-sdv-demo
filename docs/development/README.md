@@ -28,6 +28,7 @@ simulator and controller image; it is not a reason to rebuild Unreal or Yocto.
 
 - [Add or change a scenario](add-demo-scenario.md).
 - [Release campaign and publication](release-campaign.md).
+- [Demo stand update catalog and artifact store](demo-stand-update-catalog.md).
 - [M1 qualification scenario runner](../../scripts/qualification/README.md).
 - [Native upstream concurrency regression fixture](../../tests/upstream/cm-lock-harness/README.md).
 - [Reusable simulator dependency](reusable-simulation-inputs.md).
