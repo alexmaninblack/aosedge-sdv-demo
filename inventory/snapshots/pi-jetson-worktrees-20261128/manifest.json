@@ -1,0 +1,666 @@
+{
+  "schema": 1,
+  "comment": "SPDX-License-Identifier: MIT; Copyright (C) 2026 EPAM Systems, Inc.",
+  "checkpoints": [
+    {
+      "id": "aosedge-sdv-demo-7cfdd84b",
+      "worktreePath": "/Volumes/SDV-Dev/sdv/workspace/aosedge-sdv-demo",
+      "baseCommit": "d5923748ba3e16eb7b967a06633c82938e0a758c",
+      "branch": "main",
+      "excluded": [],
+      "files": [
+        {
+          "path": "docs/architecture/decisions/README.md",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 4184,
+          "sha256": "475d38daa0d08272783eee5aec2d600ec2a9b01c8db4b6a36aafb3ea02c44b43",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/aosedge-sdv-demo-7cfdd84b/files/docs/architecture/decisions/README.md.source"
+        },
+        {
+          "path": "docs/planning/README.md",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 1994,
+          "sha256": "05f8fa1b926a524f2cd213e29910e0c445fc0c17d9c7054d355b1061ec97e249",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/aosedge-sdv-demo-7cfdd84b/files/docs/planning/README.md.source"
+        },
+        {
+          "path": "docs/architecture/decisions/0019-vision-pilot-single-node-lab.md",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 13878,
+          "sha256": "b154f549f65b98805a13cc1cf7902d39b925dcf69f4f0c86941b7e0fe376c006",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/aosedge-sdv-demo-7cfdd84b/files/docs/architecture/decisions/0019-vision-pilot-single-node-lab.md.source"
+        },
+        {
+          "path": "docs/planning/active/vision-pilot-single-node.md",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 35536,
+          "sha256": "b54992e061b4d6c4944fd723830004effcaf139d3eabbdfcc282842d3039836c",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/aosedge-sdv-demo-7cfdd84b/files/docs/planning/active/vision-pilot-single-node.md.source"
+        }
+      ],
+      "restoredTree": "c529007df9089edb5eee3db6eaa17b5547487127"
+    },
+    {
+      "id": "vision-pilot-single-node-3fc9e9e5",
+      "worktreePath": "/Volumes/SDV-Dev/sdv/worktrees/vision-pilot-single-node",
+      "baseCommit": "427e776042c8d7251db73c5b863749811b99ed16",
+      "branch": "codex/vision-pilot-single-node",
+      "excluded": [],
+      "files": [
+        {
+          "path": "apps/demo-orchestrator/README.md",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 4692,
+          "sha256": "75b578a08a6794c46c2ef3624c726789503ce397210219c7836a851be42de8a3",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/README.md.source"
+        },
+        {
+          "path": "apps/demo-orchestrator/src/aosedge_demo_orchestrator/source_guest.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 197217,
+          "sha256": "b582bc551f8985bab266a0b7746e88b41823fde74439db2e69f6dd0da2f6aae6",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/src/aosedge_demo_orchestrator/source_guest.py.source"
+        },
+        {
+          "path": "apps/demo-orchestrator/src/aosedge_demo_orchestrator/source_trust.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 11839,
+          "sha256": "f03dd8f8ebe74743ce772a7be7911ba38d6ee5b42f9189f16565ca0b0728326e",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/src/aosedge_demo_orchestrator/source_trust.py.source"
+        },
+        {
+          "path": "apps/demo-orchestrator/src/aosedge_demo_orchestrator/vision_source_guest.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 48235,
+          "sha256": "5bac86e668a4de53a68593169644f3815fb1be35ed41d0ce4c8fef567e16c817",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/src/aosedge_demo_orchestrator/vision_source_guest.py.source"
+        },
+        {
+          "path": "apps/demo-orchestrator/tests/test_source_trust.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 8259,
+          "sha256": "8b3f44f594cbe2ee48f84b6f10e4f9662d14b5598088e1ab89173f9d7dd36f3c",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/tests/test_source_trust.py.source"
+        },
+        {
+          "path": "apps/demo-orchestrator/tests/test_vision_source_guest.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 21708,
+          "sha256": "ab0f8c0af50deb4e11e9738bff772a334b1fc92b82e976fdf677e3c57d6dd9d0",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/apps/demo-orchestrator/tests/test_vision_source_guest.py.source"
+        },
+        {
+          "path": "docs/planning/active/vision-driving-control.md",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 15617,
+          "sha256": "d62c0317e4314b102a9e1a3700c9b9f67b178dab6b30a1e2a3178df87dfa0d50",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/docs/planning/active/vision-driving-control.md.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_services_soak.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 18125,
+          "sha256": "94ac210ceeeab17c4fe295b3ab6822220f292d177a5a2f8a537198501ab0a61a",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_services_soak.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_services_review.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 61983,
+          "sha256": "7a151f4dc4a0b334278bf161cc8591095835f173cdc9aa948182289e07f41cd7",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_services_review.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_services_soak.py",
+          "status": " M",
+          "mode": "100644",
+          "bytes": 16312,
+          "sha256": "773669a48751d5e7769b230a65ca9231096b789316da868247aa1cbbe2ad602e",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_services_soak.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_camera.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 12157,
+          "sha256": "6a1076d5abec98bb1bdad45849fec56e60f18470db2b11fb77cd41175e9b4847",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_camera.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_collector_aba.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8857,
+          "sha256": "c48450fbae4e2da3baa254fa02b164010f30c164d6f12cc90c6cba2c07606f61",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_collector_aba.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_exchange_calibration_unit.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 13745,
+          "sha256": "ea227a282900bfc8c488cddd0918aa98024c51f805dff18023bd31ed39d106de",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_exchange_calibration_unit.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_exchange_gateway_lanes.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 14116,
+          "sha256": "aa085af76d18300366a9719f2b735d930088e209757f96639d6409b77f786194",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_exchange_gateway_lanes.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_exchange_lock.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 14905,
+          "sha256": "a28c60969f3fd49464f463398b125e688e9a5e2f25a8787ebcb3f09302ee1866",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_exchange_lock.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_exchange_post_boundary.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 19680,
+          "sha256": "7dc9eb203f84534f02cd8aa92e10731b26a554b6e5114f85c0b2e9d445f9a623",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_exchange_post_boundary.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_exchange_split_unit.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 19142,
+          "sha256": "f940e8d17e31c0180ba7c095c4a25e74b72580ef266901d8c785d10fc0f3f4dc",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_exchange_split_unit.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_observer_aba.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8281,
+          "sha256": "4ee4a9e26734a13b3f92a004cd85078a2e6c1d117e4c62ec8a67bda6621de3d0",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_observer_aba.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_render.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5224,
+          "sha256": "050fba3349cfe998cf8461878154f3a0624921fda2a91b1a85fd884d4fc46e79",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_render.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_scene.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 2547,
+          "sha256": "008e32ed3339185fed904a172e6465a57ce21c42ca4c4b7049e71e4aefbfc9cb",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_scene.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_soak_drive.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 20642,
+          "sha256": "b766e8c37d2da09b6dc28279a8afe9c5af871c27566e2f8fe4d6a5497fe39738",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_soak_drive.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_stage_compare.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 3296,
+          "sha256": "65e074fd1a0dc0d4a8a30110e3e5eccbee3dbd14fcae0140ea37a4a3c7d42432",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_stage_compare.py.source"
+        },
+        {
+          "path": "scripts/qualification/test_vision_stage_latency.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8108,
+          "sha256": "107951475c373a879e2110e7b31b2c64a1d975ca88d1fe6534381e7f549828ea",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/test_vision_stage_latency.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_camera_worker.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 7905,
+          "sha256": "bf144cf79d4e9d55b4a54d49a6aeadf264934f6df7c2d2953fdcf8de2aa357ae",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_camera_worker.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_campaign.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 26237,
+          "sha256": "f379cdf1dc1dd2eb6d319cf0832a56f3855a54c7660cf77c84f4b7ad343d18dd",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_campaign.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_collector_aba.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 18991,
+          "sha256": "c3361b436c4c0f768ede6f3a9d50638c99dd9cb5ead108164c665df00142df45",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_collector_aba.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_collector_analyze.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5293,
+          "sha256": "07d1df552fcb6122305355c799f3b8452916f235e6baaaaeb195ca423bd24c75",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_collector_analyze.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_collector_guest.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 3117,
+          "sha256": "f7d15c5577aba6aeec0a65728809fcf0402d10ff0482304f1255745870bbdcab",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_collector_guest.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_calibration_unit.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4411,
+          "sha256": "ba3b1e4cc8b951a5a3f291279cfad8edbe3ba1d87ac84e8537bd24c5898bf85d",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_calibration_unit.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_delay_age.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 6347,
+          "sha256": "483e52237f2ffa6ba18d8e8a0c5bb6df483dda775c4eb628463ba472664acfe4",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_delay_age.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_campaign.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 16036,
+          "sha256": "377d12069beee34c41d1fb13519ba3bf90a9a337dcea61137899628c3becd2b6",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_campaign.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_guest.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 11656,
+          "sha256": "e97f292a444ae182e648957efe2c60fe25ebfe49ab80bdc78ab9e121e8e30c6a",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_guest.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_lanes_guest.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 10420,
+          "sha256": "947f74075860e5044cc09913c0804c6ebf234f4ec9a67c1faf1c674865383f22",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_lanes_guest.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_lanes_measure.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 7794,
+          "sha256": "4cdb10f3e35d8b8946862ac76acb4da6a7a45d12b7a713aab61b4867061344f4",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_lanes_measure.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_lanes_source.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 9233,
+          "sha256": "04f2b4b057feccd8c16832d578e772e562d8d2a5051c880ea717511bfa59b5c2",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_lanes_source.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_lanes_trace.hpp",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 3532,
+          "sha256": "e0459540e6b385ffdb089bc57eb8ab17a27ccfa998856b739f3708b97a9a2864",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_lanes_trace.hpp.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_probe.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 18521,
+          "sha256": "a428f5dbd215fca28ae60eb41c6f0fd2314d4778425f6bf96f193901a04922f5",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_probe.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_product_build.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4508,
+          "sha256": "0fc68d2d1b7f5e55f95b404b98a8b9c6f30e469f6d83ac9c28eab95b3c095d54",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_product_build.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_product_probe.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4831,
+          "sha256": "0b71f314ebb59ec3e54cf315246591b345b3858be6aaf839b8fc486efab78295",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_product_probe.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_live_worker.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 24264,
+          "sha256": "7f0c53e8837d7f2fc3f8481c83520351b03d2fa45a904bc2520f31bde065ffa3",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_live_worker.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_campaign.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8597,
+          "sha256": "66835b214320e150665e5f6959c7672ab9e4b5f2dc1efd81d10f91dc77b7bf19",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_campaign.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_fixture.cpp",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 6688,
+          "sha256": "68dd8299fc46e11e5e40902716e716ac4c127458c5b278397e7e29f34c9e2dc0",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_fixture.cpp.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_lanes_hooks.hpp",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 1013,
+          "sha256": "953f533feb0fd23d318a3c9a58d7868f1816a2f3468d49fab7b9a05090938fb2",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_lanes_hooks.hpp.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_lanes_source.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4957,
+          "sha256": "a400e76201600ca6b686d12d94fa947723cd2a17f5d8c653125dd00dc0b67ee0",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_lanes_source.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_lanes_worker.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 10048,
+          "sha256": "9c7b9a83448fb2dadeb7e840c8b2ea87e240afbcef57898674851fd367ebb903",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_lanes_worker.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_remote.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 7707,
+          "sha256": "df02a55a0fb891dc087f8a52e7421a2bebd1b705cfd4fb9a42336789835d6656",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_remote.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_mtls_worker.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 13361,
+          "sha256": "d965e13f22947442c2ac6e187fe5b0acf20ff88f75ae61e7b041c945bd7046d9",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_mtls_worker.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_exchange_split_unit.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5714,
+          "sha256": "665668857d4567cc2914106b7b83b4ac23d151f5518cd268b2dc6694cdb63eb0",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_exchange_split_unit.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_feasibility_collect.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5020,
+          "sha256": "01cdb04cb95a84bd2e0004a9028c8abd6a9cb621e6c286873857b51ac6bdda22",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_feasibility_collect.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_feasibility_report.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 25979,
+          "sha256": "9e6bf360f1e3738c52f67a7f649b1566fedd093cdfd67f000bcafd72792e4a4b",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_feasibility_report.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_gpu_attach.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4231,
+          "sha256": "13c69e46a03b41b5cb8fb552afc530edace7287d06bcedaf84e4d697805cc394",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_gpu_attach.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_observer_aba.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 12014,
+          "sha256": "46be3d2dae2511e047506c7a60b378c984aa15ee773baf1f022c3e090f1105b7",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_observer_aba.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_product_soak_campaign.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 26245,
+          "sha256": "3f29b3ba024973283a7b46133aba8d6b41ab64871d987c797c823249de1754c2",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_product_soak_campaign.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_product_soak_entry.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 1193,
+          "sha256": "ac1cdf817cdeb11f8b55ab8003faaca8f07875ba526937255dbfa0d1ac3fb2cb",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_product_soak_entry.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_product_soak_runtime.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5721,
+          "sha256": "706dae843f931800f1bc1e24f1c90839cee600e4ec364d3bdd8988250a088441",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_product_soak_runtime.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_profile.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 10932,
+          "sha256": "972a8d1ce25182bc6d2cc7a3051147403e6a13d770e8814ec57ad5215b970fa8",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_profile.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_profile_export.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 15045,
+          "sha256": "e1b0b292b70fb2fe71c27d261bd8e157b4bb82312570eddcb1b8c9d633ec6dc5",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_profile_export.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_profile_report.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 27362,
+          "sha256": "542bb9f1d275955336eb50e2340a26bc86f6fe50fb94c0162d5b40af94d5b942",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_profile_report.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_render.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 14615,
+          "sha256": "6baf323b422052caa0d6f6c9ac3dc5ffddeb4004b9479859a0d0769aaf8bf5c6",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_render.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_render_startup.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 7479,
+          "sha256": "4258e1e094ed674d81d7330c2a8ac911def47cf048ec7731b92ca09fcd6f3641",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_render_startup.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_scene.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 10704,
+          "sha256": "aeed606426dcfd743f624940f8530329c88aecf17fc7f6b03b4c92c170e671ca",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_scene.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_scene_report.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 12309,
+          "sha256": "7327985c88beb0b8075cce934e592724158aa2cdfea2b1d2553ee42cd4568d33",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_scene_report.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_soak_drive.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 24347,
+          "sha256": "6b13e364440426021805034e24489c605b7a182e6bc7d0fa9bafa902e0442028",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_soak_drive.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_analyze.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8938,
+          "sha256": "351290ade9961b702a71ea57a1b68be1e5fd87886d423a26ff0b599aac1c0292",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_analyze.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_build.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 3947,
+          "sha256": "e8ea403bc55c47b69af9b9287bd2352a0d53272b4b884dfa327f5f7cabfdac5e",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_build.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_clock.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5043,
+          "sha256": "b8148f2531bd6c60986c93b98ce4040ef51a65527d2ba58ab72736b9bccce97a",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_clock.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_collector_preflight.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4957,
+          "sha256": "1034066e79541f8349e5ddfbf52908b142f047c66b2a9844fbe3ab7c12247047",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_collector_preflight.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_compare.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 13187,
+          "sha256": "4af3b7b9c14d708a84242463ee65c62e88ac0d97e30c276ae078f28be519a77c",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_compare.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_control.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 10730,
+          "sha256": "00d3275921bfbf76d4aa57311b855768c4fe4d3112723c5d2149b9f12e1debe5",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_control.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_gate_guest.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 4720,
+          "sha256": "45775d413711883aca0a52936f68ce9d8795c257cd2fb6805107f96011cc1937",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_gate_guest.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_gate_probe.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 2402,
+          "sha256": "4dca47fe071afeb4c97209516325298a51ed7144937373629b890855c970d94a",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_gate_probe.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_guest.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8383,
+          "sha256": "1c6c264ee09ea4a9d4bb96a5b70ca6740ab3493e1c4980cd65e2b76c5967f474",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_guest.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_latency.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 8145,
+          "sha256": "a9e608d6ca31f2a328763d7268bf8693d8c7c4b4919994fc6d0fd477bcf9bcee",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_latency.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_launcher.c",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 1448,
+          "sha256": "abb63ef19842d20cbb6b39812d246e287a3e16a203008b51526e2752f1f66194",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_launcher.c.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_probe.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 5885,
+          "sha256": "7467bf127b0c1bde6e6a811a466d20a5f01fb851b9b40ca9bd06cf87bd02dfb9",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_probe.py.source"
+        },
+        {
+          "path": "scripts/qualification/vision_stage_ui_probe.py",
+          "status": "??",
+          "mode": "100644",
+          "bytes": 3714,
+          "sha256": "9a3f97f916d7ebf94e3373bd9c9533c6d77eefb946e7b97e830d828983c5a283",
+          "archivePath": "inventory/snapshots/pi-jetson-worktrees-20261128/vision-pilot-single-node-3fc9e9e5/files/scripts/qualification/vision_stage_ui_probe.py.source"
+        }
+      ],
+      "restoredTree": "63d3f084493e45697d7254bc24182ea5fdcfc289"
+    }
+  ]
+}
