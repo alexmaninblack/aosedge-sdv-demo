@@ -151,15 +151,17 @@ install_mount() {
   local file=$1 index=0 mount= dev= path= borrowed=no
   hdiutil info -plist > "$ROUTE_WORK/before-mount.plist" || die 'Cannot inspect existing media; no attachment started.'
   while /usr/bin/plutil -extract "images.$index" xml1 -o - "$ROUTE_WORK/before-mount.plist" >/dev/null 2>&1; do
-    path=$(/usr/bin/plutil -extract "images.$index.image-path" raw -o - "$ROUTE_WORK/before-mount.plist" 2>/dev/null)
+    path=$(/usr/bin/plutil -extract "images.$index.image-path" raw -o - "$ROUTE_WORK/before-mount.plist" 2>/dev/null) || die 'Cannot identify existing media; no attachment started.'
     [ "$path" != "$file" ] || borrowed=yes
     index=$((index+1)); [ "$index" -lt 128 ] || die 'Too many existing media objects; no attachment started.'
   done
   index=0
   hdiutil attach -readonly -nobrowse -plist "$file" > "$ROUTE_WORK/mount.plist" || die 'DMG mount failed; no retry.'
   while /usr/bin/plutil -extract "system-entities.$index" xml1 -o - "$ROUTE_WORK/mount.plist" >/dev/null 2>&1; do
-    mount=$(/usr/bin/plutil -extract "system-entities.$index.mount-point" raw -o - "$ROUTE_WORK/mount.plist" 2>/dev/null)
-    dev=$(/usr/bin/plutil -extract "system-entities.$index.dev-entry" raw -o - "$ROUTE_WORK/mount.plist" 2>/dev/null)
+    # Whole-disk entries need not have a mount point. Some plutil versions
+    # emit missing-key diagnostics on stdout; only successful reads are data.
+    mount=$(/usr/bin/plutil -extract "system-entities.$index.mount-point" raw -o - "$ROUTE_WORK/mount.plist" 2>/dev/null) || mount=
+    dev=$(/usr/bin/plutil -extract "system-entities.$index.dev-entry" raw -o - "$ROUTE_WORK/mount.plist" 2>/dev/null) || dev=
     if [ -n "$mount" ]; then
       [ -z "$ROUTE_MEDIA" ] || die 'Ambiguous DMG mounts; retain evidence.'
       ROUTE_MEDIA=$dev; INSTALL_MOUNT=$mount
