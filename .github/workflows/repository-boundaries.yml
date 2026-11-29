@@ -70,12 +70,22 @@ jobs:
         run: python3 -B workspace/aosedge-sdv-demo/scripts/validate-release-definition
       - name: Resolve build-only profile without host dependencies
         run: python3 -B workspace/aosedge-sdv-demo/lab plan --profile developer
-      - name: Select current Gateway source for documentation checks
+      - name: Select current component sources for source and documentation checks
         # Validate the frozen build closure above, then check current source
-        # documentation against the separately published maintenance checkpoint.
+        # against separately published maintenance checkpoints.
         run: |
           git -C workspace/carla-ego-runtime fetch --no-tags --depth=1 origin 6ab289a80299725f1692d86d5f48c37f86bd9109
           git -C workspace/carla-ego-runtime checkout --detach 6ab289a80299725f1692d86d5f48c37f86bd9109
+          git -C workspace/aos-vehicle-platform fetch --no-tags origin 2099c61f31238292ea66d12ee6a5e2cb34f08f18
+          git -C workspace/aos-vehicle-platform checkout --detach 2099c61f31238292ea66d12ee6a5e2cb34f08f18
+          git -C workspace/brake-health-service fetch --no-tags --depth=1 origin efdbd258b9a21b57435b2dd30bb88aa437c67ba6
+          git -C workspace/brake-health-service checkout --detach efdbd258b9a21b57435b2dd30bb88aa437c67ba6
+          git -C workspace/tire-health-service fetch --no-tags --depth=1 origin 830a07764329842b709daf5d34e4ae2b8433dc30
+          git -C workspace/tire-health-service checkout --detach 830a07764329842b709daf5d34e4ae2b8433dc30
+          git -C workspace/brake-health-cloud fetch --no-tags --depth=1 origin 660b45fe3955468b4b171ce610b60777382489ff
+          git -C workspace/brake-health-cloud checkout --detach 660b45fe3955468b4b171ce610b60777382489ff
+          git -C workspace/tire-health-cloud fetch --no-tags --depth=1 origin 3c5669a1350acb17dd04b6e322bc75964c8837ba
+          git -C workspace/tire-health-cloud checkout --detach 3c5669a1350acb17dd04b6e322bc75964c8837ba
       - name: Qualify clean repository boundaries
         run: >-
           workspace/aosedge-sdv-demo/scripts/qualify-repository-boundaries

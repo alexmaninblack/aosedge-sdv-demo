@@ -64,9 +64,10 @@ selected-build compatibility input. Inspect it only with an explicit
 make current source inspection pass.
 
 Hosted boundary checks first validate the frozen dependency checkouts and
-resolved build closure. The current documentation checks then select the
-explicitly pinned, published Gateway maintenance checkpoint. This source-only
-selection supplies the shared native controls and standalone fixture guide;
+resolved build closure. The current source/documentation checks then select the
+explicitly pinned, published component maintenance checkpoints. This source-only
+selection supplies the current component entry guides, resource contracts,
+shared native controls and standalone fixture guide;
 it does not change selected build inputs or qualify a new runtime artifact.
 
 ## When to Reconsider
