@@ -84,12 +84,18 @@ class EffectiveDesignDocumentationTests(unittest.TestCase):
                      "docs/requirements/components/demo-orchestration.md"):
             with self.subTest(path=path):
                 text = prose(path)
-                self.assertIn("rc.2", text)
-                self.assertIn("rc.3", text)
-                self.assertIn("not inherited by rc.3", text)
                 self.assertIn("current-baseline.md#qualified-current-profiles", text)
                 self.assertNotIn("not new package/M1 qualification", text)
                 self.assertNotIn("native/live activation remains open", text)
+        current = prose("docs/architecture/current-implementation.md")
+        self.assertIn("not inherited by rc.4", current)
+        self.assertIn("fresh first use", current)
+        requirements = prose("docs/requirements/components/demo-orchestration.md")
+        self.assertIn("separate candidate-bound proof", requirements)
+        self.assertIn("broader recovery acceptance remain separate gates", requirements)
+        baseline = prose("docs/qualification/current-baseline.md")
+        self.assertIn("NOT_RUN for rc.4", baseline)
+        self.assertIn("earlier rc.2 existing-account issuance proof is candidate-specific", baseline)
 
     def test_reproduction_evidence_is_not_a_second_build_procedure(self):
         guide = prose("docs/development/release-reproduction-r2.md")
@@ -159,16 +165,23 @@ class EffectiveDesignDocumentationTests(unittest.TestCase):
     def test_all_component_packages_have_current_authority_not_review_diaries(self):
         packages = list((ROOT / "docs/requirements/components").glob("*.md"))
         concrete = [p for p in packages if p.name not in {"README.md", "template.md"}]
-        self.assertEqual(len(concrete), 13)
+        self.assertEqual({path.stem for path in concrete}, {
+            "vehicle-simulation", "vehicle-gateway", "factory-substrate",
+            "kuksa-authorization-compatibility", "vehicle-data-platform",
+            "aos-lifecycle", "brake-health-service", "brake-health-cloud",
+            "tire-health-service", "tire-health-cloud", "demo-orchestration",
+            "cross-cutting", "end-to-end-acceptance", "camera-access",
+            "vision-services",
+        })
         for path in concrete:
             with self.subTest(package=path.name):
                 text = path.read_text()
                 self.assertNotIn("## Review provenance", text)
                 self.assertNotIn("preserves prior version deltas and review dates", text)
                 self.assertNotIn("| Proposed resolution | Review state |", text)
-                self.assertTrue(any(heading in text for heading in (
+                self.assertTrue(any(heading.casefold() in text.casefold() for heading in (
                     "## Verification Traceability", "## Verification Allocation",
-                    "## Stable Unit-Test Obligations")), path.name)
+                    "## Stable Unit-Test Obligations", "## Verification levels")), path.name)
 
     def test_ui_rules_and_cases_remain_complete(self):
         spec = read("docs/demo/mockups/aosedge-demo-interaction-specification.md")

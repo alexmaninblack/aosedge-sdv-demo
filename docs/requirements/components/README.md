@@ -3,9 +3,9 @@
 
 # Component Requirement Packages
 
-The Vision feature branch additionally defines the independent
-[OEM Camera Access package](camera-access.md). It does not extend or replace
-the retained Brake/Tire VDP package.
+The independent [OEM Camera Access package](camera-access.md) and
+[Vision services package](vision-services.md) define the separate Vision
+profile. They do not extend or replace the retained Brake/Tire VDP package.
 
 - Status: Accepted requirement packages; implementation inventory reviewed 2026-10-15
 - Prepared: 2026-08-18
@@ -23,7 +23,8 @@ of unexplained identifiers.
 
 ## Component packages
 
-All thirteen packages exist. The order below follows component dependencies;
+All thirteen core packages and the two separate Vision packages exist. The
+core-package order below follows component dependencies;
 the final column is the current **implementation scope**, not blanket acceptance
 of every requirement. See the [current implementation matrix](../../architecture/current-implementation.md)
 for owning source and dated evidence, and each package's current baseline/gates.
