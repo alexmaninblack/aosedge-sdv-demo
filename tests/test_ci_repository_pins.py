@@ -34,6 +34,20 @@ class RepositoryCiPinsTests(unittest.TestCase):
         platform = next(item for item in checkouts if item["path"].endswith("/aos-vehicle-platform"))
         self.assertEqual(platform["fetch-depth"], 0)
 
+    def test_current_documentation_selection_follows_frozen_closure_validation(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/repository-boundaries.yml").read_text())
+        steps = workflow["jobs"]["qualify"]["steps"]
+        names = [step.get("name") for step in steps]
+        current = names.index("Select current Gateway source for documentation checks")
+        self.assertLess(names.index("Validate resolved release definition"), current)
+        self.assertLess(names.index("Resolve build-only profile without host dependencies"), current)
+        self.assertLess(current, names.index("Qualify clean repository boundaries"))
+        revision = "6ab289a80299725f1692d86d5f48c37f86bd9109"
+        self.assertEqual(steps[current]["run"].splitlines(), [
+            "git -C workspace/carla-ego-runtime fetch --no-tags --depth=1 origin " + revision,
+            "git -C workspace/carla-ego-runtime checkout --detach " + revision,
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

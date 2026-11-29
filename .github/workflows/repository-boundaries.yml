@@ -23,8 +23,7 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           repository: alexmaninblack/carla-ego-runtime
-          # Source/documentation compatibility, independent of frozen build locks.
-          ref: 6ab289a80299725f1692d86d5f48c37f86bd9109
+          ref: 2e3d1164d491dac25e212f59315057deca0bf3d8
           path: workspace/carla-ego-runtime
       - name: Check out vehicle platform
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -71,6 +70,12 @@ jobs:
         run: python3 -B workspace/aosedge-sdv-demo/scripts/validate-release-definition
       - name: Resolve build-only profile without host dependencies
         run: python3 -B workspace/aosedge-sdv-demo/lab plan --profile developer
+      - name: Select current Gateway source for documentation checks
+        # Validate the frozen build closure above, then check current source
+        # documentation against the separately published maintenance checkpoint.
+        run: |
+          git -C workspace/carla-ego-runtime fetch --no-tags --depth=1 origin 6ab289a80299725f1692d86d5f48c37f86bd9109
+          git -C workspace/carla-ego-runtime checkout --detach 6ab289a80299725f1692d86d5f48c37f86bd9109
       - name: Qualify clean repository boundaries
         run: >-
           workspace/aosedge-sdv-demo/scripts/qualify-repository-boundaries

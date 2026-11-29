@@ -63,6 +63,12 @@ selected-build compatibility input. Inspect it only with an explicit
 `--manifest workspace/repositories.json`; do not reseal frozen definitions to
 make current source inspection pass.
 
+Hosted boundary checks first validate the frozen dependency checkouts and
+resolved build closure. The current documentation checks then select the
+explicitly pinned, published Gateway maintenance checkpoint. This source-only
+selection supplies the shared native controls and standalone fixture guide;
+it does not change selected build inputs or qualify a new runtime artifact.
+
 ## When to Reconsider
 
 Reintroduce pull requests or short-lived feature branches when any of the
