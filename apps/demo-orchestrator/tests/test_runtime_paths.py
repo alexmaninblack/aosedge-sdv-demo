@@ -353,8 +353,8 @@ class InstalledPathsTests(unittest.TestCase):
         from aosedge_demo_orchestrator.cloud_setup import CloudSetup
         document = {'nodes': [{'nodeType': 'fixture'}]}
         record(self.program / 'config/aosvm-single-node-unitconfig.json', document)
-        setup = object.__new__(CloudSetup)
-        setup.root = self.state
+        setup = CloudSetup(SimpleNamespace(
+            root=self.state, environment=SimpleNamespace(catalog=SimpleNamespace())))
         with self.session(), patch('aosedge_demo_orchestrator.cloud_setup.credential_stamp', return_value='fixture'):
             # Certificate validation/Cloud selection precede this template read.
             config = load_configuration(self.state) | {'cloudConnection': {'domain': 'fixture.example'}}
