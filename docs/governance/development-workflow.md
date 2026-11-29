@@ -69,6 +69,9 @@ explicitly pinned, published component maintenance checkpoints. This source-only
 selection supplies the current component entry guides, resource contracts,
 shared native controls and standalone fixture guide;
 it does not change selected build inputs or qualify a new runtime artifact.
+The source license gate pins REUSE 6.3.0, which correctly parses the Platform's
+Python tools containing SPDX text for generated payloads. Their actual file
+headers, required licensing metadata and license policy remain unchanged.
 
 ## When to Reconsider
 
