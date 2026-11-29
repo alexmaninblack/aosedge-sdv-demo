@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 # BEGIN VERIFIED DEPENDENCY PINS — maintained by scripts/sync-launcher-pins
-HEAVY_COMMON_SHA256=961a252b793ff4aa6a852475b69329c9fc5d9e8b4f34be0a7af55b649a1f32d8
+HEAVY_COMMON_SHA256=d8d68204d414e9c0ae8df7ddc1ffabee16690fdcc7b91cecc734a0963d4ad43d
 # END VERIFIED DEPENDENCY PINS
 
 heavy_import() {
