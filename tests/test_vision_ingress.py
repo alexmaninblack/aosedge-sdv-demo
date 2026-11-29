@@ -51,7 +51,8 @@ class IngressContractTests(unittest.TestCase):
     def test_diagnostic_exception_is_exact_and_not_adapter_cloud_authority(self):
         scope=self.value['diagnosticAosReadCycle']
         self.assertEqual(scope['codename'],'vision-camera-image-probe')
-        self.assertEqual((scope['readVersion'],scope['revokeVersion']),('0.1.2','0.1.3'))
+        self.assertEqual((scope['readVersion'],scope['revokeVersion']),('0.1.6','0.1.7'))
+        self.assertIn('2026-11-01: explicit D1 approval',scope['authorizedByOperator'])
         self.assertFalse(self.value['productTopology']['cloudMutationForIngress'])
         self.assertIn('Subject membership',scope['preserve'])
 

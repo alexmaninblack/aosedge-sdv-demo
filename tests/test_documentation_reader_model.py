@@ -56,8 +56,11 @@ class DocumentationReaderModelTests(unittest.TestCase):
         self.assertIn('only after the preceding version has installed', guide)
         native = ROOT.parent / 'carla-ego-runtime/tools/KeyboardControl.swift'
         if native.is_file():
+            # The executable entrypoint delegates the shared native controls.
+            core = native.parent/'native/DrivingCore.swift'
+            source = native.read_text() + (core.read_text() if core.is_file() else '')
             for label in ('BRAKE MANEUVER', 'TIRE MANEUVER'):
-                self.assertIn(label, native.read_text())
+                self.assertIn(label, source)
                 self.assertIn(label, guide)
 
     def test_own_dmg_installation_does_not_reenter_published_route_a(self):
