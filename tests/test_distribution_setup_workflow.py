@@ -16,6 +16,10 @@ with patch.object(fixtures.sys, 'path', [str(fixtures.fixtures.SCRIPTS), *fixtur
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
+        # Workflow request validation imports setup_launch lazily. Keep the
+        # fixture module path available independently of discovery order.
+        path = patch.object(fixtures.sys, 'path', [str(fixtures.fixtures.SCRIPTS), *fixtures.sys.path])
+        path.start(); self.addCleanup(path.stop)
         self.f = fixtures.SetupTests(); self.f.addCleanup = self.addCleanup; self.f.setUp()
         self.pin = self.f.f.pin
 
@@ -74,8 +78,8 @@ class WorkflowTests(unittest.TestCase):
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir='/private/tmp'); self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name)
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
         self.app = self.home/'Media/AosEdge SDV Lab Setup.app'
         self.leaf = 'Contents/Resources/tooling/scripts/distribution/setup_release.json'
         file = self.app/self.leaf; file.parent.mkdir(parents=True)
