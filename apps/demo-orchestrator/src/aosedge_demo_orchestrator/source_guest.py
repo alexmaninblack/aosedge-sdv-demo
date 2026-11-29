@@ -1393,7 +1393,7 @@ def configure(request):
     return {"configured": True}
 
 
-def probe(safe_stop=False, preprovision=False, mutual_tls=False, vision=False):
+def probe(safe_stop=False, preprovision=False, mutual_tls=False, vision=False, jetson=False):
     # A real server-authenticated WebSocket read from this guest. No KUKSA or
     # mTLS success is inferred from it.
     def receive(stream, length):
@@ -1434,6 +1434,8 @@ def probe(safe_stop=False, preprovision=False, mutual_tls=False, vision=False):
         raise ValueError("VISS_PROBE_CONTROL_LIMIT")
 
     def read():
+        if jetson and not (safe_stop and mutual_tls and vision and not preprovision):
+            raise ValueError("VISS_JETSON_PROBE_REQUIRES_SAFE_STOP_MTLS")
         if preprovision and PROVISION_STATE.exists():
             raise ValueError("SOURCE_PROVISIONED_IDENTITY_REQUIRED")
         ca = (Path('/var/aos/workdirs/sm/runtimes/systemd-slot-camera-access/demo-inputs/viss-update-ca')
@@ -1446,7 +1448,8 @@ def probe(safe_stop=False, preprovision=False, mutual_tls=False, vision=False):
             # anonymous fallback or a claim about the SM/VDP process itself.
             base = Path("/var/aos/iam/vehicle-state/platform-update-runtime")
             context.load_cert_chain(str(base / "client.pem"), str(base / "client-key.pem"))
-        with socket.create_connection(("10.0.0.1", 6443), 3) as raw:
+        host = "192.168.247.1" if jetson else "10.0.0.1"
+        with socket.create_connection((host, 6443), 3) as raw:
             with context.wrap_socket(raw, server_hostname="127.0.0.1") as client:
                 key = base64.b64encode(os.urandom(16)).decode()
                 client.sendall(("GET / HTTP/1.1\r\nHost: 127.0.0.1:6443\r\nUpgrade: websocket\r\n"

@@ -196,14 +196,18 @@ def assignment(socket_path, action, generation=None, selected=None, timeout=3):
     if action != "status":
         if type(generation) is not int or not 0 <= generation < 2**63 - 1:
             raise EnvironmentError("SOURCE_TRUST_GENERATION_INVALID")
-        keys = {"unitId", "nodeId"}
+        uuid_keys = {"unitId", "nodeId"}
+        fingerprints = set()
         if action == "select":
-            keys |= {"selectedPlatformUnitCertificateSha256", "platformUpdateRuntimeCertificateSha256"}
-        if not isinstance(selected, dict) or set(selected) != keys:
+            fingerprints = {"selectedPlatformUnitCertificateSha256",
+                            "platformUpdateRuntimeCertificateSha256"}
+            if isinstance(selected, dict) and "platformUpdateRuntimeNodeId" in selected:
+                uuid_keys.add("platformUpdateRuntimeNodeId")
+        if not isinstance(selected, dict) or set(selected) != uuid_keys | fingerprints:
             raise EnvironmentError("SOURCE_TRUST_ASSIGNMENT_IDENTITY_INVALID")
-        for key in ("unitId", "nodeId"):
+        for key in uuid_keys:
             canonical_uuid(selected[key])
-        for key in keys - {"unitId", "nodeId"}:
+        for key in fingerprints:
             if not isinstance(selected[key], str) or not re.fullmatch("[0-9a-f]{64}", selected[key]):
                 raise EnvironmentError("SOURCE_TRUST_FINGERPRINT_INVALID")
         request.update(expectedAssignmentGeneration=generation, selectedSource=selected)

@@ -3,12 +3,14 @@
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
 import remote_harness as h
 import vision_services_soak as s
 import vision_native_controls as ui
 import vision_services_review as review
+import vision_soak_drive as drive_check
 
 
 class VisionSoakTests(unittest.TestCase):
@@ -104,6 +106,113 @@ class VisionSoakTests(unittest.TestCase):
 
     def test_no_shortened_soak_can_pass(self):
         with self.assertRaisesRegex(h.Error,'THREE_HOURS'):s.run(None,None,None,None,1800)
+
+    def product_soak_clock_fixture(self, drive_effect, *, controlled_plan=None, controlled_proof=None,
+                                   before_timer=False,binding_matches=1,snapshot_ready=True):
+        from contextlib import ExitStack
+        from aosedge_demo_orchestrator.environment import JOURNAL
+        from vision_presenter_page import prove as page_proof
+        now=[0.];closed=[];check=Mock();cursor=Mock();cursor.read.return_value=[]
+        owners=dict(drivingControl=123,runnerCommand=124,simulatorCommand=125,presenter=126)
+        def owner(*_):
+            if closed:raise h.Error('VISION_LIVE_OWNER_LOST')
+            return owners
+        def api():
+            if closed:return {'source':{'state':'NOT_RUNNING'},'vision':{'state':'UNAVAILABLE'}}
+            return {'profile':'vision','source':{'state':'RUNNING'},'vision':{'state':'AVAILABLE','captureAgeMs':432.,'frame':1,'reason':'CURRENT'}}
+        def drive_round(*args,**kwargs):
+            drive_effect(now,args[-1])
+            if kwargs.get('controlled_signal') is not None:
+                case=args[-2]
+                h.atomic(case/'controlled-signal-restored.json',dict(actor=27,originalColorRestored=True,cycleResumed=True))
+                if before_timer:
+                    self.assertEqual(case.name,'pre-soak-drive')
+                    self.assertFalse((case.parent/'stability-soak/progress.json').exists())
+                    h.atomic(case/'controlled-signal-snapshot.json',dict(ready=snapshot_ready,
+                             observedWorldFrame=50,controllerFrame=49,waitMs=100.))
+                    h.atomic(case/'controlled-signal-binding.json',dict(selectedActor=27,stopLineMatchCount=binding_matches))
+                    h.atomic(case/'controlled-red-confirmed.json',dict(actor=27))
+                    h.atomic(case/'controlled-green-intent.json',dict(actor=27))
+                    now[0]+=42
+                return controlled_proof
+        with tempfile.TemporaryDirectory() as name,ExitStack() as stack:
+            root=Path(name);journal=root/JOURNAL;journal.parent.mkdir(parents=True)
+            journal.write_text(json.dumps(dict(source=dict(runDirectory='unused'))))
+            stack.enter_context(patch.object(s,'time',SimpleNamespace(monotonic=lambda:now[0],sleep=lambda n:now.__setitem__(0,now[0]+n))))
+            stack.enter_context(patch.object(s,'owners',side_effect=owner));stack.enter_context(patch.object(s,'api',side_effect=api))
+            stack.enter_context(patch.object(s.subprocess,'check_output',return_value='100000'))
+            stack.enter_context(patch.object(s.os,'kill',side_effect=lambda *args:closed.append((now[0],args))))
+            stack.enter_context(patch(page_proof.__module__+'.prove'));stack.enter_context(patch.object(ui,'prove'))
+            stack.enter_context(patch.object(review,'native_display_proof',return_value=dict(nativeWindowIdentityVerified=True)))
+            drive=stack.enter_context(patch.object(drive_check,'native_soak_drive',side_effect=drive_round))
+            stack.enter_context(patch('builtins.print'))
+            try:
+                result=s.run(None,root,None,root,10800,product_check=check,cursor=cursor,crash_before=set(),
+                             first_controlled_signal=controlled_plan,controlled_before_timer=before_timer)
+            except h.Error:
+                if before_timer:
+                    self.assertFalse((root/'stability-soak/progress.json').exists())
+                    self.assertFalse(closed)
+                raise
+        return result,closed,drive,check
+
+    def test_product_soak_uses_full_clock_then_one_owner_loss(self):
+        def red_then_drive(now,check):
+            for i in range(1,4):
+                now[0]+=25
+                check(None)
+                check(dict(state='AVAILABLE',captureAgeMs=432.,frame=i))
+        result,closed,drive,check=self.product_soak_clock_fixture(red_then_drive)
+        self.assertEqual(closed,[(10800,(123,s.signal.SIGTERM))]);self.assertEqual(drive.call_count,5)
+        self.assertEqual(result['availableAgeMs'],dict(p50=432.,p95=432.,max=432.))
+        self.assertEqual(result['injectedDelayMs'],0);self.assertGreater(check.call_count,30)
+
+    def test_product_soak_drive_cannot_hide_an_analysis_outage(self):
+        def no_analysis(now,check):
+            check(None)
+            now[0]+=30
+            check(dict(state='UNAVAILABLE',reason='RESULT_STALE'))
+            now[0]+=30
+            check(dict(state='AVAILABLE',captureAgeMs=10.,frame=101))
+        with self.assertRaisesRegex(h.Error,'VISION_ANALYSIS_OUTAGE_DURING_SOAK'):
+            self.product_soak_clock_fixture(no_analysis)
+
+    def test_product_soak_drive_keeps_the_capture_age_bound(self):
+        with self.assertRaisesRegex(h.Error,'PRODUCT_SOAK_CAPTURE_AGE_INVALID'):
+            self.product_soak_clock_fixture(lambda _,check:check(dict(state='AVAILABLE',captureAgeMs=1001.,frame=100)))
+
+    def test_controlled_red_green_runs_once_inside_the_same_soak_clock(self):
+        plan=dict(actorHint=14);proof=dict(redStartArmed=True,controlledGreenSent=True,redWaitSeconds=5.6,
+            controlledRedFrames=8,redStops=1,confirmedGreens=1,safeStopConfirmed=True,movingSamples=48,
+            availableAnalysisSamples=25)
+        result,closed,drive,_=self.product_soak_clock_fixture(lambda *_:None,controlled_plan=plan,controlled_proof=proof)
+        self.assertEqual(closed,[(10800,(123,s.signal.SIGTERM))])
+        self.assertEqual(drive.call_count,6)
+        self.assertEqual(drive.call_args_list[0].kwargs,dict(require_red_start=True,controlled_signal=plan))
+        self.assertTrue(all(not attempt.kwargs for attempt in drive.call_args_list[1:]))
+        self.assertTrue(result['controlledSignalDrivePassed'])
+        self.assertEqual(result['controlledSignalDrive']['availableAnalysisSamples'],25)
+        with self.assertRaisesRegex(h.Error,'CONTROLLED_SIGNAL_PROOF_INCOMPLETE'):
+            self.product_soak_clock_fixture(lambda *_:None,controlled_plan=plan,
+                                            controlled_proof=dict(proof,availableAnalysisSamples=9))
+
+    def test_pre_timer_signal_proof_does_not_count_toward_three_hours(self):
+        plan=dict(road=2,lane=-2,approachRoad=675)
+        proof=dict(redStartArmed=True,controlledGreenSent=True,redWaitSeconds=5.6,controlledRedFrames=8,
+                   redStops=1,confirmedGreens=1,safeStopConfirmed=True,movingSamples=48,availableAnalysisSamples=25)
+        result,closed,drive,_=self.product_soak_clock_fixture(lambda *_:None,controlled_plan=plan,
+                                                            controlled_proof=proof,before_timer=True)
+        self.assertEqual(closed,[(10842,(123,s.signal.SIGTERM))])
+        self.assertEqual(result['actualSeconds'],10800)
+        self.assertTrue(result['controlledSignalBeforeTimer'])
+        self.assertEqual(result['driveRounds'],5)
+        self.assertEqual(drive.call_count,6)
+        with self.assertRaisesRegex(h.Error,'CONTROLLED_SIGNAL_IDENTITY_UNCONFIRMED'):
+            self.product_soak_clock_fixture(lambda *_:None,controlled_plan=plan,controlled_proof=proof,
+                                            before_timer=True,binding_matches=2)
+        with self.assertRaisesRegex(h.Error,'CONTROLLED_SIGNAL_SNAPSHOT_UNCONFIRMED'):
+            self.product_soak_clock_fixture(lambda *_:None,controlled_plan=plan,controlled_proof=proof,
+                                            before_timer=True,snapshot_ready=False)
 
     def test_native_control_inputs_cannot_mutate_vehicle_or_cloud(self):
         with patch.object(ui.subprocess,'run') as run:
