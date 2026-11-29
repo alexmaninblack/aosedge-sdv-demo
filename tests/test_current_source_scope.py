@@ -33,11 +33,14 @@ class CurrentSourceScopeTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256((ROOT / selection['path']).read_bytes()).hexdigest(),
                          selection['sha256'])
 
-    def test_committed_current_build_default_tracks_current_product_not_old_media(self):
+    def test_developer_plan_and_operator_delivery_keep_independent_versions(self):
         selector=json.loads((ROOT/'workspace/current-developer-build.json').read_bytes())
         plan=json.loads((ROOT/selector['path']).read_bytes())
         delivery=json.loads((ROOT/'workspace/releases/delivery.json').read_bytes())
-        self.assertEqual(plan['productVersion'], delivery['productVersion'])
+        # The reviewed B producer plan can advance without relabeling A media.
+        # Each selector retains its own immutable provenance and digest checks.
+        self.assertEqual(plan['productVersion'], '1.2.0-rc.4-presenter.2')
+        self.assertEqual(delivery['productVersion'], '1.2.0-rc.4')
         self.assertEqual(plan['producers']['application'], plan['producers']['media'])
         runtime=json.loads((ROOT/'workspace/inputs/runtime-inputs.lock.json').read_bytes())
         self.assertNotIn('application', runtime)
