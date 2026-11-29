@@ -314,6 +314,22 @@ printf 'OWNED:%s\\n' "$ROUTE_MEDIA_NEW"''', script=INSTALL)
             self.assertIn('OWNED:' + ('no' if borrowed else 'yes'), result.stdout)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'macOS metadata and plutil')
+    def test_multiple_real_mount_points_still_fail_closed(self):
+        dmg = self.root/'fixture.dmg'; dmg.write_bytes(b'fixture')
+        before = self.root/'before.plist'; mounted = self.root/'mounted.plist'
+        before.write_bytes(plistlib.dumps({'images': []}))
+        mounted.write_bytes(plistlib.dumps({'system-entities': [
+            {'dev-entry': '/dev/disk999'},
+            {'dev-entry': '/dev/disk999s1', 'mount-point': '/Volumes/unit-one'},
+            {'dev-entry': '/dev/disk999s2', 'mount-point': '/Volumes/unit-two'}]}))
+        result = self.shell(f'''install_import; ROUTE_WORK={shlex.quote(str(self.root))}
+ROUTE_MEDIA=; ROUTE_MEDIA_NEW=no
+hdiutil() {{ case "$1" in info) /bin/cat {shlex.quote(str(before))} ;; attach) /bin/cat {shlex.quote(str(mounted))} ;; *) exit 90 ;; esac; }}
+install_mount {shlex.quote(str(dmg))}''', script=INSTALL, ok=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Ambiguous DMG mounts', result.stdout + result.stderr)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS metadata and plutil')
     def test_only_owned_pre_handoff_media_is_detached(self):
         for owned, handoff, detached in (('no', 'no', False), ('yes', 'yes', False), ('yes', 'no', True)):
             receipt = self.root/'detached'
