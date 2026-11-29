@@ -194,7 +194,7 @@ class CatalogTests(unittest.TestCase):
 
 class CatalogSourceTests(unittest.TestCase):
     def test_source_projection_and_embedded_helper_are_current(self):
-        for name, sha in catalog.PIN['sourceFiles'].items():
+        for name, sha in catalog.source_requirements(public=True)['sourceFiles'].items():
             self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(), sha)
         for group, name in (('buildInputs', 'developer-factory41-r1'), ('simulation', 'carla-macos-arm64-r1')):
             lock = json.loads((ROOT/'workspace/dependencies'/f'{name}.lock.json').read_text())
@@ -202,6 +202,30 @@ class CatalogSourceTests(unittest.TestCase):
         result = subprocess.run([sys.executable, '-B', str(ROOT/'scripts/sync-preparation-catalog'), '--check'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('SDV_CATALOG_RECORD='+catalog.PIN['recordSha256'], (ROOT/'scripts/prepare-macos.sh').read_text())
+
+    def test_public_successor_preserves_the_private_source_selection(self):
+        self.assertIs(catalog.source_requirements(), catalog.PIN)
+        self.assertNotEqual(catalog.PUBLIC_SOURCE_FILES['workspace/releases/build-plan.json'],
+                            catalog.PIN['sourceFiles']['workspace/releases/build-plan.json'])
+        self.assertEqual(catalog.source_requirements(True)['recordSha256'],
+                         catalog.PUBLIC_PIN['recordSha256'])
+
+    def test_public_source_receipt_rejects_tampering_and_source_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root/'source.json'; source.write_text('{}')
+            pins = {'source.json': hashlib.sha256(source.read_bytes()).hexdigest()}
+            with mock.patch.dict(catalog.PUBLIC_SOURCE_FILES, pins, clear=True):
+                receipt = root/'receipt.json'
+                selected = copy.deepcopy(catalog.source_requirements(True))
+                receipt.write_bytes(catalog.canonical(selected))
+                catalog.source_check(receipt, root)
+                selected['sourceFiles']['source.json'] = 'f'*64
+                receipt.write_bytes(catalog.canonical(selected))
+                with self.assertRaises(catalog.CatalogError): catalog.source_check(receipt, root)
+                receipt.write_bytes(catalog.canonical(catalog.source_requirements(True)))
+                source.write_text('{"changed":true}')
+                with self.assertRaises(catalog.CatalogError): catalog.source_check(receipt, root)
 
     def test_public_activation_pin_is_valid_and_embedded(self):
         catalog.public_ready()
@@ -272,6 +296,7 @@ class PublicCatalogTests(unittest.TestCase):
     def setUp(self):
         CatalogTests.setUp(self)
         self.record['id'] = catalog.PUBLIC_PIN['releaseId']
+        self.record['sourceFiles'] = catalog.PUBLIC_SOURCE_FILES
         for row in self.record['dependencyGroups'].values():
             row['binding'] = {'schemaVersion':2, 'transport':'google-drive-public',
                 'lockDigest':row['binding']['lockDigest'], 'files':{
@@ -328,7 +353,7 @@ class CurrentDependencyCatalogTests(unittest.TestCase):
     def test_source_owned_catalog_matches_current_pins_without_network(self):
         value=json.loads((ROOT/'workspace/dependencies/catalog.json').read_text())
         row=catalog.select_record(value,public=True)
-        self.assertEqual(row['sourceFiles'],catalog.PIN['sourceFiles'])
+        self.assertEqual(row['sourceFiles'],catalog.PUBLIC_SOURCE_FILES)
         for path in row['sourceFiles']:
             self.assertNotIn('/checkpoints/',path)
             self.assertNotIn('source-factory-delivery',path)

@@ -21,7 +21,10 @@ import urllib.request
 import public_drive
 
 PIN = {'releaseId': 'sdv-lab-inputs', 'recordSha256': '96d16bdbd93317c71e415ab8f3d4b13a6d01e988c840b5b49bae539721047687', 'lockDigests': {'buildInputs': 'f69665e4218111c3f13f35a8ecd6fe2ecdbc7dd3c6c36c46f650f31c479a77b0', 'simulation': '18769de4641b3b7e2955123094ba7ac983a6af1a734a8fe25c8fd100f3d24e5e'}, 'sourceFiles': {'workspace/build-definition.json': '63732d63b5313969161f6935673fef0f6c768670d561bdfdead9cb92194b7f05', 'workspace/releases/build-plan.json': 'a0c1048a557d90df1eaac175954eec0dc3c33bdba44e03894010e664936b53a6', 'workspace/inputs/build-policy.json': '4d71e1d9f869be5e084e8d4976bdaccafd670275ec8e8c7e97b9ac6bfbde313e', 'workspace/inputs/cache-compatibility.json': '26cebe2e4a854defa2e898651b1ad2a9d8565aef8170b85a762e88548556bfe7', 'workspace/inputs/controller-images.lock.json': 'e62139deb6df31ac21cf2d7594aa07964205f88e10e5cab3b881a432e2ac5d47', 'workspace/inputs/product-inputs.schema.json': '630a051e84a893739cabfa5b875dd5e84f62a26d9387d736fa248b67bb15221e', 'workspace/inputs/runtime-inputs.lock.json': '3e23a2cdf191aea71620485e7bfec488388b155decd25a0e4de67d87b646c13b', 'workspace/inputs/service-inputs.lock.json': 'beda7dd9e3a74882e97d6f5e64369c7468ad53cc2472c2fa9a753b4a9a9ce2ae', 'workspace/inputs/sources.lock.json': '019f478ce882642abe72e728df4875aa39cbd5f60b5a95b3b68cd84aefdd8068', 'workspace/dependencies/carla-macos-arm64-r1.lock.json': '37311be6f3c1a18893bd61a112e42eddb7c457041168845e39a98c7b67ce151f', 'workspace/dependencies/developer-factory41-r1.lock.json': '734927ac6c1f8efaf464884773fca37f117ef8ec96f5107ff17a254e6251fe0f'}}
-PUBLIC_PIN = {'url': 'https://raw.githubusercontent.com/alexmaninblack/aosedge-sdv-demo/main/workspace/dependencies/catalog.json', 'releaseId': 'presenter-ui-stability-1-dropbox', 'recordSha256': '3b8e8a0ea65de3593ae4a168aa68196880c2530dadd15655bc4ba744fe1640dc'}
+PUBLIC_PIN = {'url': 'https://raw.githubusercontent.com/alexmaninblack/aosedge-sdv-demo/main/workspace/dependencies/catalog.json', 'releaseId': 'checkpoint-20261129-dropbox', 'recordSha256': '815561a8fa69e49f332900ce522ad6cb4018863969da6684b84f06aa5654cdbb'}
+# The public successor keeps the legacy private catalog immutable.
+PUBLIC_SOURCE_FILES = {**PIN['sourceFiles'],
+    'workspace/releases/build-plan.json': '418e2eec59a44e41382efebbf91d8056c14947cfe884e26261219c21947e3398'}
 ROLES = {'buildInputs': {'vehicle-bases', 'factory-image'},
          'simulation': {'carla-runtime', 'host-support', 'gateway-sdk'}}
 LIMIT = 1024 * 1024
@@ -78,6 +81,15 @@ def read_local(value):
     return json_bytes(path.read_bytes())
 
 
+def source_requirements(public=False):
+    """Keep private historical and current public source selections distinct."""
+    if not public:
+        return PIN
+    return {**PIN, 'releaseId': PUBLIC_PIN['releaseId'],
+            'recordSha256': PUBLIC_PIN['recordSha256'],
+            'sourceFiles': PUBLIC_SOURCE_FILES}
+
+
 def validate_binding(value, group, public=False):
     if public:
         return public_drive.binding(value, PIN['lockDigests'][group], ROLES[group])
@@ -97,7 +109,8 @@ def validate_record(entry, public=False):
     require(isinstance(entry, dict) and entry.get('id') == pin['releaseId']
             and digest(entry) == pin['recordSha256'],
             'The selected release record differs from the trusted source pin. No input selection was saved.')
-    require(entry['sourceFiles'] == PIN['sourceFiles'] and set(entry['dependencyGroups']) == set(ROLES),
+    require(entry['sourceFiles'] == source_requirements(public)['sourceFiles']
+            and set(entry['dependencyGroups']) == set(ROLES),
             'Release source requirements differ.')
     for group, row in entry['dependencyGroups'].items():
         validate_binding(row['binding'], group, public)
@@ -270,7 +283,7 @@ def save_generation(state, record, public=False):
     for part in ('catalog', (PUBLIC_PIN if public else PIN)['recordSha256']):
         parent = private_directory(parent / part, create=True)
     target = safe_path(parent / ('public' if public else 'automatic' if record else 'manual'))
-    files = {'source-requirements.json': PIN}
+    files = {'source-requirements.json': source_requirements(public)}
     if record:
         files.update({'release.json': record,
                       'developer-inputs.drive.json': record['dependencyGroups']['buildInputs']['binding'],
@@ -297,8 +310,11 @@ def save_generation(state, record, public=False):
 
 
 def source_check(receipt, root):
-    require(read_local(receipt) == PIN, 'Prepared source selection differs. Rerun the current preparation script before building.')
-    for name, expected in PIN['sourceFiles'].items():
+    selected = read_local(receipt)
+    require(isinstance(selected, dict), 'Prepared source selection must be an object.')
+    expected_pin = source_requirements(selected.get('releaseId') == PUBLIC_PIN['releaseId'])
+    require(selected == expected_pin, 'Prepared source selection differs. Rerun the current preparation script before building.')
+    for name, expected in expected_pin['sourceFiles'].items():
         path = safe_path(Path(root)/name)
         require(path.is_file() and path.stat().st_size <= LIMIT and hashlib.sha256(path.read_bytes()).hexdigest() == expected,
                 'Cloned source requirements differ from the prepared release. Stop here and rerun preparation for matching sources; do not download or build inputs.')

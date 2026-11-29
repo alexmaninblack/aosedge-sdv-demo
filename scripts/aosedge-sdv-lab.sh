@@ -7,10 +7,10 @@ SDV_LAB_VERSION=1
 # BEGIN VERIFIED MODULE PINS — maintained by scripts/sync-launcher-pins
 lab_spec() {
   case "$1" in
-    developer) printf '%s\n' '0d9b7d4089802250934ae8df693d6a931fa58247 9cadaf6e2e16bb7d2e50eff7fbea48e3006c44198ea26098579f42f39d90880f 89309' ;;
-    install) printf '%s\n' '7535ff3da97178e32bb0596eb990084859af8dee 1f24d0960a7507e0730aa8ec66d972966e3a7663b8608bd105acaa3c6857ad96 18481' ;;
-    heavy) printf '%s\n' '3510243662133d9d3e1566129190e50cbcf8c502 e098b383d2c7b2eb13dca3997a1684310b2d566c3a584abbea05b137f2dc053d 8225' ;;
-    common) printf '%s\n' 'e48ac2d907c2ba8f18353dc0126b51c2df00fdb5 961a252b793ff4aa6a852475b69329c9fc5d9e8b4f34be0a7af55b649a1f32d8 5401' ;;
+    developer) printf '%s\n' '44b360ce92e8bd74676465c7f10aed5c78d1fce1 09859fb7acc2a6fe6340872bad51a6ad5f8f8753af677f3bc3e40998ac85c055 90130' ;;
+    install) printf '%s\n' '5adf7af6e181e9539515f9c19ebba82f673883d1 1536d6da70f03d8a7db4fa7850543032fde7a00ec7072fce9d83f88aa2b7ce4d 18481' ;;
+    heavy) printf '%s\n' 'fded3b0ece28da5cd0eb7e65154fb8d406ee0748 42a8f856b314096592254e5d3ed406d3b296172bc4578e7d2a887f81dc9a8b9f 8225' ;;
+    common) printf '%s\n' '55add33627a393ac4f21b8b398c220948fdabfc3 d8d68204d414e9c0ae8df7ddc1ffabee16690fdcc7b91cecc734a0963d4ad43d 5401' ;;
     catalog) printf '%s\n' '11b7fb1debb415451e100bba4e0ad660e6128549 8991d11663cd02c73af8df5554b06a045a83cc0d9d348972d3a15ed7bc854e0d 1223' ;;
     drive-parser) printf '%s\n' '5399fcd3af3c86c2b69e383395f2d22b5ae65702 b43c73e9e4256bae5bdd045bd0769f0e083298d75866bc13f5540fd8acb24bd3 8646' ;;
     *) return 1 ;;

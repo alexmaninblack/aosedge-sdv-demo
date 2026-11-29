@@ -33,6 +33,12 @@ retains unchanged UI and CARLA/Factory input pins. Source alignment is not a
 completed rebuild or qualification, and independently signed B media must not
 overwrite the published A DMG even when its product-version label matches.
 
+The `checkpoint-20261129-dropbox` preparation record follows the already selected
+Presenter review plan. It preserves all five binary dependency archives and
+appends a separately pinned public record; older catalog records and the
+historical private source selection remain unchanged. This metadata alignment
+does not rebuild or qualify the selected plan or replace an operator delivery.
+
 Installer DMGs are outputs, not build inputs. B acquires five independently
 locked dependency archives and assembles new media; it needs no preceding DMG.
 Launcher A owns the separately selected delivery and its download cache. The
