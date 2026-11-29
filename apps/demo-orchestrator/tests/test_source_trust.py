@@ -125,6 +125,38 @@ class TrustTests(unittest.TestCase):
                 self.assertEqual(1, len(received))
                 self.assertEqual({"schemaVersion", "action", "requestId"}, set(received[0]))
 
+    def test_select_sends_the_secondary_update_uuid_without_changing_main(self):
+        secondary = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        selected = dict(unitId=VEHICLE["unitId"], nodeId=VEHICLE["nodeId"],
+                        selectedPlatformUnitCertificateSha256="a" * 64,
+                        platformUpdateRuntimeCertificateSha256="b" * 64,
+                        platformUpdateRuntimeNodeId=secondary)
+        with tempfile.TemporaryDirectory(dir="/tmp") as temporary:
+            path = Path(temporary) / "a.sock"
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(path))
+                path.chmod(0o600)
+                server.listen(1)
+                received = []
+
+                def respond():
+                    with server.accept()[0] as peer, peer.makefile("rb") as stream:
+                        request = json.loads(stream.readline())
+                        received.append(request["selectedSource"])
+                        response = dict(schemaVersion=1, requestId=request["requestId"],
+                                        result="ACCEPTED", state="SELECTED",
+                                        assignmentGeneration=8)
+                        peer.sendall((json.dumps(response) + "\n").encode())
+
+                worker = threading.Thread(target=respond, daemon=True)
+                worker.start()
+                result = trust.assignment(path, "select", 7, selected)
+                worker.join(2)
+                self.assertEqual(8, result["assignmentGeneration"])
+                self.assertEqual([selected], received)
+                with self.assertRaisesRegex(EnvironmentError, "ASSIGNMENT_IDENTITY_INVALID"):
+                    trust.assignment(path, "detach", 8, selected)
+
 
 if __name__ == "__main__":
     unittest.main()

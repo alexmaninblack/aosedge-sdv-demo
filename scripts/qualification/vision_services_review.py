@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Explicit M4 human review, operator-closed workspace; no acceptance PASS."""
 import argparse
+import ast
 import base64
 import hashlib
 import importlib.util
@@ -256,7 +257,13 @@ def native_visible_drive(app,native,records):
 def worker(path):
     c=json.loads(path.read_bytes());root=path.parent;began=time.monotonic()
     out=dict(outcome='NOT_COMPLETE',acceptanceClaimed=False,securityGate='OPEN_PREVIOUS_UI_AVC',cleanup={})
-    vm=native=app=server=thread=awake=workspace=None;retained={};source_attempted=False
+    vm=native=app=server=thread=awake=workspace=None;retained={};source_attempted=False;profile_attempted=False;profile_clock=None
+    short_drive=c.get('productShortDrive') is True
+    red_start=c.get('requireRedStart') is True
+    controlled_signal=c.get('controlledSignal')
+    soak_controlled_signal=c.get('soakControlledSignal')
+    controlled_before_timer=c.get('controlledSignalBeforeTimer') is True
+    product=c.get('productSoak') is True or short_drive;projection=display_cursor=crash_before=presenter_command=None
     def stage(name,call):
         print(json.dumps(dict(stage=name,state='STARTED')),flush=True)
         start=time.monotonic();value=call()
@@ -287,9 +294,21 @@ def worker(path):
         h.require(i['unitId']=='af6d074a-6ce1-49ba-b613-0476e7b6d1b5' and i['localVmId']=='89273f16-4be0-4b22-b4cb-58d08533c8bc'
             and i['runtime']['state']==s['source']['state']=='STOPPED' and not s['source'].get('operation'),'REVIEW_IDLE_SAME_VISION_REQUIRED')
         retained={Path.home()/n:(Path.home()/n/JOURNAL).read_bytes() for n in v.RETAINED_INSTANCE_NAMES}
+        catalog=v.SignedVisionCatalog(bootstrap)
+        if product:
+            from vision_product_soak_runtime import Projection
+            from vision_services_soak import DisplayEvidenceCursor,clean_display
+            h.require((not controlled_signal or short_drive and red_start) and (not soak_controlled_signal or not short_drive)
+                and (not controlled_before_timer or soak_controlled_signal)
+                and c.get('nativeDisplayPacket') and c.get('injectedDelayMs')==0 and (
+                short_drive and not c.get('productSoak') and not c.get('stabilitySoakSeconds') and not c.get('pageRecoveryProof')
+                or not short_drive and not red_start and c.get('stabilitySoakSeconds')==10800 and c.get('pageRecoveryProof')),'PRODUCT_SOAK_PROFILE_INVALID')
+            projection=Projection(root,c,native);catalog=stage('use-existing-pinned-gateway-and-camera-builds',lambda:projection.catalog(v,bootstrap))
+            crash_before={p.name for p in (Path.home()/'Library/Logs/DiagnosticReports').glob('VisionDrivingControl-*.ips')}
+            out.update(artifactReuse=True,injectedDelayMs=0)
         awake=subprocess.Popen(['/usr/bin/caffeinate','-d','-i','-w',str(os.getpid())],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         with runtime_paths.installed_session(native):
-            env=EnvironmentService(catalog=v.SignedVisionCatalog(bootstrap),vm_profile=v.VM_PROFILE);vm=VMService(env)
+            env=EnvironmentService(catalog=catalog,vm_profile=v.VM_PROFILE);vm=VMService(env)
             app=DemoOrchestrator(environment_service=env,vm_service=vm)
             # Source start restores the saved native workspace itself. Serve
             # the page first, not after simulator/model readiness.
@@ -308,13 +327,48 @@ def worker(path):
             workspace=WorkspaceService(env,app.source_service.driver)
             stage('presenter-only-native-window-start',lambda:workspace.execute('restore'))
             stage('presenter-only-visible-document-before-vm',lambda:page_proof(workspace,root,'cold-native-page',expected_state='UNAVAILABLE'))
-            stage('same-vision-vm-start',lambda:vm.execute('start','test',timeout=150))
+            started=stage('same-vision-vm-start',lambda:vm.execute('start','test',timeout=150))
+            if product:
+                boot=started['vehicles']['test']
+                if controlled_signal or soak_controlled_signal:
+                    reason=boot.get('reason')
+                    state=boot.get('state')
+                    h.atomic(root/'vm-start-result.json',dict(
+                        state=state if state in ('COMPLETED','PARTIAL','BLOCKED') else 'UNKNOWN',
+                        reason=reason if reason is None or isinstance(reason,str) and re.fullmatch(
+                            r'[A-Z][A-Z0-9_]{1,119}(?::test)?',reason) else 'REDACTED_NON_CLOSED_REASON',
+                        durationSeconds=boot.get('durationSeconds'),
+                        **{key:boot[key] if type(boot.get(key)) is bool else None
+                           for key in ('guestReady','guestDnsReady')}))
+                h.require(boot['state']=='COMPLETED','PRODUCT_SOAK_VM_START_NOT_CONFIRMED')
+                stage('project-exact-built-camera-exchange-run-only',projection.prepare)
+            if c.get('collectorAba'):
+                from vision_collector_aba import guest_read
+                stock=stage('read-only-stock-no-wrapper-preflight-before-carla',lambda:guest_read(native,root,'stock_snapshot()'))
+                h.atomic(root/'collector-stock-preflight.json',stock)
+            if c.get('stageProfile'):
+                from vision_stage_latency import guest
+                profile_attempted=True
+                stage('temporary-same-identity-stage-observers',lambda:guest(native,root,'prepare'))
+                projected=stage('numeric-collector-proof-before-carla',lambda:guest(native,root,'collect'))
+                h.require(any(v['stage']=='PROBE' and v['role']==0 for v in projected['events']),'STAGE_CAMERA_OBSERVER_NOT_RECORDED')
+                h.atomic(root/'stage-collector-proof.json',dict(cameraObserverRead=True,policyChanged=False,
+                    processesFound=sorted(projected['processes']),clockIntervalMs=round((projected['hostAfterNs']-projected['hostBeforeNs'])/1e6,3)))
+                if c.get('observerAba'):
+                    h.require(any(v['stage']=='PROBE' and v.get('role')==0 and v.get('enabled') is False and v.get('generation')==0 for v in projected['events']),'ABA_CAMERA_INITIAL_OFF_NOT_PROVEN')
+                    stage('recording-gate-capability-before-carla',lambda:guest(native,root,'capability'))
             source_attempted=True
             stage('visible-carla-and-driving-control-start',lambda:app.source_service.simulation('start',target='test'))
+            if product:
+                presenter_command=workspace.configuration()['presenterCommand']
+                source=json.loads((native/JOURNAL).read_bytes())['source']
+                display_cursor=DisplayEvidenceCursor(native/source['runDirectory']/'events.jsonl');clean_display(display_cursor,root)
             stage('existing-source-connect',app.source_service.initialize_test)
             stage('native-camera-and-model-input-start',lambda:app.source_service.camera_ingress('start'))
             until=time.monotonic()+90
             while True:
+                if product:
+                    h.require(not (root/'stop.request').exists(),'VISION_SOAK_OPERATOR_STOPPED');clean_display(display_cursor,root)
                 view=app.source_service.observe(guest=False,timeout=5).get('vision') or {}
                 if view.get('state')=='AVAILABLE' and view.get('reference'):break
                 h.require(time.monotonic()<until,'REVIEW_NATIVE_RESULT_NOT_AVAILABLE');time.sleep(.2)
@@ -356,16 +410,59 @@ def worker(path):
                     nativeContentAndTabsVerified=True,sourceJournalUnchanged=True,carlaAndControlPidsUnchanged=True,vmRecreated=False,modelsRedeployed=False))
             if c.get('nativeDisplayPacket'):
                 proof=stage('real-matched-native-camera-and-window-proof',lambda:native_display_proof(app,native,root))
-                if proof['nativeWindowIdentityVerified']:stage('visible-native-autopilot-and-safe-stop',lambda:native_visible_drive(app,native,root))
+                if product:h.require(proof['nativeWindowIdentityVerified'],'PRODUCT_SOAK_STARTUP_NATIVE_IMAGE_NOT_CONFIRMED')
+                if proof['nativeWindowIdentityVerified']:
+                    # Keep the initial ego position for the controlled first drive.
+                    if not red_start and not soak_controlled_signal:
+                        stage('visible-native-autopilot-and-safe-stop',lambda:native_visible_drive(app,native,root))
                 else:print(json.dumps(dict(state='HUMAN_REVIEW_RETAINED_UI_AUTOMATION_INCOMPLETE',acceptanceClaimed=False)),flush=True)
             ready=dict(state='READY_FOR_HUMAN_VISUAL_REVIEW',headed=True,tabs=['Overview','Perception','Assessment'],
                 nativeResultsAvailable=True,cameraIngressRunning=True,carlaStarted=True,acceptanceClaimed=False,
                 securityGate='OPEN_PREVIOUS_UI_AVC',holdSeconds=None,ownerPid=os.getpid(),windowOwner='shared-native-presenter')
             h.atomic(root/'ready.json',ready);print(json.dumps(ready),flush=True)
             from vision_services_soak import owners
-            if c.get('stabilitySoakSeconds'):
+            if short_drive:
+                from vision_services_soak import drive_monitor
+                from vision_soak_drive import fresh_analysis,native_soak_drive
+                clean_display(display_cursor,root)
+                stage('product-runtime-and-guest-owner-proof-before-short-drive',projection.check)
+                initial=owners(app,native,workspace)
+                view=app.source_service.observe(guest=False,timeout=5).get('vision') or {}
+                h.require(fresh_analysis(view),'SHORT_DRIVE_INITIAL_FRESH_ANALYSIS_REQUIRED')
+                check=drive_monitor(app,native,workspace,root,display_cursor,crash_before,initial,
+                    last_available=time.monotonic(),strict=True)
+                case=root/'short-signal-drive';case.mkdir(mode=0o700)
+                proof=stage('one-bounded-signal-aware-vision-drive',lambda:native_soak_drive(app,native,case,check,
+                    require_red_start=red_start,controlled_signal=controlled_signal))
+                check(None);projection.check()
+                out['shortDrive']={k:proof[k] for k in ('movingSamples','availableAnalysisSamples','redStops','confirmedGreens',
+                    'safeStopConfirmed','redWaitSeconds','redStartArmed','controlledGreenSent','controlledRedFrames')}
+                if red_start:h.require(proof['redStartArmed'] and proof['redStops']>0,'SHORT_DRIVE_RED_START_REQUIRED')
+                out['outcome']=('PASS_RETAINED_VISION_SHORT_SIGNAL_DRIVE' if proof['redStops'] and
+                    proof['confirmedGreens']==proof['redStops'] else 'SHORT_SIGNAL_DRIVE_INCONCLUSIVE_NO_RED')
+            elif c.get('collectorAba'):
+                from vision_collector_aba import run as collector_aba
+                out['collectorAba']=stage('stock-services-collector-only-a-b-a',lambda:collector_aba(app,native,workspace,root))
+                out['outcome']='COLLECTOR_ABA_SESSION_ENDED'
+            elif c.get('observerAba'):
+                from vision_observer_aba import run as aba
+                from vision_stage_latency import start_clock
+                profile_clock=start_clock(root,package)
+                out['observerAba']=stage('threshold-triggered-observer-a-b-a',lambda:aba(app,native,workspace,root))
+                out['outcome']='OBSERVER_ABA_SESSION_ENDED'
+            elif c.get('stageProfile'):
+                from vision_stage_latency import run as profile,start_clock
+                if c.get('stageUiProbes'):profile_clock=start_clock(root,package)
+                out['profile']=stage('bounded-stage-latency-profile',lambda:profile(app,native,workspace,root,ui_probes=c.get('stageUiProbes',False)))
+                out['outcome']='STAGE_PROFILE_SESSION_ENDED'
+            elif c.get('stabilitySoakSeconds'):
                 from vision_services_soak import run as soak
-                out['stability']=stage('three-hour-api-native-ui-soak',lambda:soak(app,native,workspace,root,c['stabilitySoakSeconds']))
+                if product:
+                    clean_display(display_cursor,root)
+                    stage('product-runtime-and-guest-owner-proof-before-timer',projection.check)
+                out['stability']=stage('three-hour-api-native-ui-soak',lambda:soak(app,native,workspace,root,c['stabilitySoakSeconds'],
+                    product_check=projection.check if product else None,cursor=display_cursor,crash_before=crash_before,
+                    first_controlled_signal=soak_controlled_signal,controlled_before_timer=controlled_before_timer))
                 out['outcome']='PASS_RETAINED_VISION_API_UI_STABILITY'
             elif c.get('displayDiagnostic'):
                 from vision_display_diagnostic import run as diagnose
@@ -392,26 +489,119 @@ def worker(path):
                     if source_attempted:app.source_service.simulation('stop',target='test')
                     out['cleanup']['sourceStopped']=json.loads((native/JOURNAL).read_bytes())['source']['state']=='STOPPED'
                 except Exception:out['cleanup']['sourceStopped']=False
+                if profile_attempted:
+                    try:
+                        from vision_stage_latency import guest
+                        restored=guest(native,root,'restore');h.atomic(root/'stage-restored.json',restored)
+                        out['cleanup']['stageProfileRestored']=all(restored.values())
+                    except Exception as error:
+                        value=str(error);out['cleanup']['stageProfileRestored']=False
+                        out['profileRestoreCode']=value if value.isupper() else type(error).__name__
+                if product and projection is not None:
+                    try:out['cleanup']['productGuestRestored']=projection.restore()
+                    except Exception:out['cleanup']['productGuestRestored']=False
                 try:out['cleanup']['visionStopped']=vm.execute('stop','test',timeout=150)['vehicles']['test']['state']=='COMPLETED'
                 except Exception:out['cleanup']['visionStopped']=False
             out['cleanup']['retainedJournalsUnchanged']=all((p/JOURNAL).read_bytes()==raw for p,raw in retained.items())
+        if profile_clock is not None:
+            try:
+                profile_clock.wait(timeout=30)
+                clock=json.loads((root/'stage-clock-result.json').read_bytes())
+                out['cleanup']['profileClockStopped']=profile_clock.poll() is not None and clock['cleanup']['ownedGuestSshExited'] is True
+            except Exception:out['cleanup']['profileClockStopped']=False
+        if c.get('collectorAba'):
+            owned=root/'collector-owned-cleanup.json'
+            out['cleanup']['collectorAndApiStopped']=all(json.loads(owned.read_bytes()).values()) if owned.exists() else not (root/'collector-owner.json').exists()
         if awake is not None:awake.terminate();awake.wait(timeout=5);out['cleanup']['awakeHelperStopped']=True
+        if product and projection is not None:
+            try:out['cleanup']['temporaryInputsRemovedAndSignedRuntimeUnchanged']=projection.remove()
+            except Exception:out['cleanup']['temporaryInputsRemovedAndSignedRuntimeUnchanged']=False
+            try:out['cleanup']['independentOwnedStop']=projection.stop_check(app.source_service.driver if app is not None else None,presenter_command)
+            except Exception:out['cleanup']['independentOwnedStop']=False
+        if product and ('code' in out or not all(out['cleanup'].values())):out['outcome']='NOT_COMPLETE'
         out['seconds']=round(time.monotonic()-began,2);h.atomic(root/'result.json',out);print(json.dumps(out),flush=True)
-    return 0 if out['outcome'] in ('VISUAL_REVIEW_SESSION_ENDED','PASS_RETAINED_VISION_API_UI_STABILITY','DIAGNOSTIC_SESSION_ENDED') and all(out['cleanup'].values()) else 1
+    return 0 if out['outcome'] in ('VISUAL_REVIEW_SESSION_ENDED','PASS_RETAINED_VISION_API_UI_STABILITY','PASS_RETAINED_VISION_SHORT_SIGNAL_DRIVE','DIAGNOSTIC_SESSION_ENDED','STAGE_PROFILE_SESSION_ENDED','OBSERVER_ABA_SESSION_ENDED','COLLECTOR_ABA_SESSION_ENDED') and all(out['cleanup'].values()) else 1
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7,8,9),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--worker',type=Path);p.add_argument('--stop',action='store_true');p.add_argument('--native-display',action='store_true');p.add_argument('--display-diagnostic',action='store_true');p.add_argument('--observer-aba',action='store_true');p.add_argument('--collector-aba',action='store_true');p.add_argument('--stage-profile',action='store_true');p.add_argument('--stage-attempt',type=int,choices=(1,2,3,4),default=1);p.add_argument('--stability-soak',action='store_true');p.add_argument('--stability-attempt',type=int,choices=(1,2,3,4,5,6,7,8,9),default=1);p.add_argument('--case-number',type=int,choices=(1,2,3,4,5),default=1);a=p.parse_args()
     if a.worker:return worker(a.worker)
     from vision_vm_campaign import configuration
-    if a.stability_soak or a.display_diagnostic:a.native_display=True
-    h.require(not (a.stability_soak and a.display_diagnostic),'REVIEW_DIAGNOSTIC_IS_NOT_A_SOAK')
-    c=configuration(a.config);records=Path(c['records'])/(('vision-native-display-diagnostic-%02d'%a.case_number) if a.display_diagnostic else ('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
+    if a.stability_soak or a.display_diagnostic or a.stage_profile or a.observer_aba or a.collector_aba:a.native_display=True
+    h.require(sum((a.stability_soak,a.display_diagnostic,a.stage_profile,a.observer_aba,a.collector_aba))<=1,'REVIEW_DIAGNOSTIC_IS_NOT_A_SOAK')
+    c=configuration(a.config);records=Path(c['records'])/('vision-collector-aba-01' if a.collector_aba else 'vision-observer-aba-01' if a.observer_aba else ('vision-stage-latency-%02d'%a.stage_attempt) if a.stage_profile else ('vision-native-display-diagnostic-%02d'%a.case_number) if a.display_diagnostic else ('vision-native-stability-soak-%02d'%a.stability_attempt) if a.stability_soak else ('vision-native-driving-review-%02d'%a.case_number) if a.native_display else 'vision-human-visual-review-01');remote=Path(c['remoteRoot'])/records.name
     py=c['main']['packageRoot']+'/demo-artifacts/aosedge-sdv-demo/host-runtime/python/bin/python3.12'
+    original_ui_pins=None
     if a.stop:
         code='from pathlib import Path;p=Path('+repr(str(remote))+');assert (p/"ready.json").is_file() and not (p/"result.json").exists();(p/"stop.request").touch(exist_ok=False)'
         print(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15));return 0
-    if a.display_diagnostic:
+    if a.collector_aba:
+        plan=json.loads((Path(c['records'])/'vision-collector-aba-plan-20261104.json').read_bytes())
+        h.require(plan['scenario']==records.name and plan['trigger']['maximumWaitSeconds']==2100 and plan['notAnAcceptanceRun'],'COLLECTOR_AUTHORIZED_PLAN_REQUIRED')
+        previous=Path(c['records'])/'vision-observer-aba-01'
+        prior=json.loads((previous/'result.json').read_bytes());stopped=json.loads((previous/'independent-stop.json').read_bytes())
+        h.require(prior['outcome']=='OBSERVER_ABA_SESSION_ENDED' and all(prior['cleanup'].values())
+            and stopped['sourceState']==stopped['vmState']=='STOPPED' and all(stopped['portsFree'].values())
+            and all(stopped.get(k) is True for k in ('sameVm','sameUnit','diskPresent','ownedWorkerAbsent','ownedClockAbsent','overlayHasNoOpenHandles')),'COLLECTOR_PREVIOUS_EXPERIMENT_NOT_RECONCILED')
+        frozen=json.loads((previous/'context.json').read_bytes())
+        h.require(all(frozen['files'][name]==h.digest(Path(__file__).with_name(name)) for name in ('vision_stage_guest.py','vision_presenter_page.py','vision_native_controls.py','vision_display_diagnostic.py')),'COLLECTOR_BASE_READERS_CHANGED')
+        original_ui_pins=frozen['comparisonOriginalUiRoutines'];source=Path(__file__).read_text();tree=ast.parse(source)
+        current={node.name:hashlib.sha256(ast.get_source_segment(source,node).encode()).hexdigest() for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('native_display_proof','native_visible_drive')}
+        h.require(current==original_ui_pins and len(current)==2,'COLLECTOR_ORIGINAL_UI_ROUTINES_CHANGED')
+    elif a.observer_aba:
+        baseline=Path(c['records'])/'vision-stage-latency-04'
+        prior=json.loads((baseline/'result.json').read_bytes());stopped=json.loads((baseline/'independent-stop.json').read_bytes())
+        frozen=json.loads((baseline/'context.json').read_bytes())
+        h.require(prior['outcome']=='STAGE_PROFILE_SESSION_ENDED' and prior['profile']['actualSeconds']>=2100
+            and all(prior['cleanup'].values()) and prior['profile']['uiProbes']['findings']==0
+            and stopped['sourceState']==stopped['vmState']=='STOPPED' and all(stopped['portsFree'].values())
+            and all(stopped.get(k) is True for k in ('sameVm','sameUnit','diskPresent','ownedWorkerAbsent','ownedClockAbsent','overlayHasNoOpenHandles')),
+            'ABA_PREVIOUS_COMPARISON_NOT_RECONCILED')
+        h.require(all(frozen['files'][name]==h.digest(Path(__file__).with_name(name)) for name in ('vision_stage_probe.py','vision_stage_guest.py','vision_presenter_page.py','vision_native_controls.py')),'ABA_BASE_OBSERVERS_CHANGED')
+        old=json.loads((Path(c['records'])/'vision-native-display-diagnostic-05/context.json').read_bytes())
+        h.require(old['files']['vision_display_diagnostic.py']==h.digest(Path(__file__).with_name('vision_display_diagnostic.py')),'ABA_FAILURE_PROBES_CHANGED')
+        original_ui_pins=frozen['comparisonOriginalUiRoutines']
+        source=Path(__file__).read_text();tree=ast.parse(source)
+        current={node.name:hashlib.sha256(ast.get_source_segment(source,node).encode()).hexdigest() for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('native_display_proof','native_visible_drive')}
+        h.require(current==original_ui_pins and len(current)==2,'ABA_ORIGINAL_UI_ROUTINES_CHANGED')
+    elif a.stage_profile:
+        previous=json.loads((Path(c['records'])/'vision-native-display-diagnostic-05/result.json').read_bytes())
+        h.require(previous['outcome']=='DIAGNOSTIC_SESSION_ENDED' and all(previous['cleanup'].values()),'REVIEW_STAGE_PROFILE_BASELINE_NOT_STOPPED')
+        if a.stage_attempt==2:
+            previous_root=Path(c['records'])/'vision-stage-latency-01'
+            failed=json.loads((previous_root/'result.json').read_bytes());old=json.loads((previous_root/'context.json').read_bytes())
+            h.require(failed['code']=='STAGE_GUEST_TRANSPORT_FAILED' and all(failed['cleanup'].values())
+                and old['files']['vision_stage_latency.py']!=h.digest(Path(__file__).with_name('vision_stage_latency.py')),
+                'REVIEW_STAGE_TRANSPORT_FAILURE_NOT_RECONCILED')
+        if a.stage_attempt==3:
+            prior=json.loads((Path(c['records'])/'vision-stage-latency-02/result.json').read_bytes())
+            capability=json.loads((Path(c['records'])/'vision-stage-collector-preflight.json').read_bytes())
+            h.require(prior['code']=='STAGE_GUEST_COMMAND_FAILED' and all(prior['cleanup'].values())
+                and capability['filtered']['pcreUnavailable'] and capability['unfiltered']['exit']==0
+                and all(capability['cleanup'].values()),'REVIEW_COLLECTOR_CAPABILITY_NOT_PROVEN')
+        if a.stage_attempt==4:
+            baseline=Path(c['records'])/'vision-stage-latency-03'
+            prior=json.loads((baseline/'result.json').read_bytes());frozen=json.loads((baseline/'context.json').read_bytes())
+            stopped=json.loads((baseline/'independent-stop.json').read_bytes());workers=json.loads((baseline/'independent-worker-stop.json').read_bytes())
+            h.require(prior['outcome']=='STAGE_PROFILE_SESSION_ENDED' and prior['profile']['actualSeconds']>=2100
+                and all(prior['cleanup'].values()) and all(workers.values()) and stopped['sourceState']==stopped['vmState']=='STOPPED'
+                and all(stopped['portsFree'].values()) and all(stopped.get(k) is True for k in ('sameVm','sameUnit','diskPresent','ownedCommandsAbsent','ownedNativeAbsent','ownedQemuAbsent','ownedFeedAbsent')),
+                'REVIEW_STAGE_BASELINE_NOT_RECONCILED')
+            here=Path(__file__).parent
+            h.require(all(frozen['files'][name]==h.digest(here/name) for name in ('vision_stage_guest.py','vision_stage_probe.py','vision_presenter_page.py','vision_native_controls.py')),
+                'REVIEW_STAGE_COMPARISON_OBSERVERS_CHANGED')
+            code='''from pathlib import Path
+import ast,hashlib,json
+p=Path(BASELINE);raw=(p/'vision_services_review.py').read_bytes();expected=json.loads((p/'context.json').read_bytes())['files']['vision_services_review.py']
+assert hashlib.sha256(raw).hexdigest()==expected
+source=raw.decode();tree=ast.parse(source)
+print(json.dumps({node.name:hashlib.sha256(ast.get_source_segment(source,node).encode()).hexdigest() for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('native_display_proof','native_visible_drive')}))
+'''.replace('BASELINE',repr(str(Path(c['remoteRoot'])/'vision-stage-latency-03')))
+            original_ui_pins=json.loads(h.remote(c['transport'],shlex.join([py,'-I','-B','-c',code]),timeout=15))
+            source=Path(__file__).read_text();tree=ast.parse(source)
+            current={node.name:hashlib.sha256(ast.get_source_segment(source,node).encode()).hexdigest() for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('native_display_proof','native_visible_drive')}
+            h.require(current==original_ui_pins and len(current)==2,'REVIEW_ORIGINAL_UI_ROUTINES_CHANGED')
+    elif a.display_diagnostic:
         h.require(a.case_number in (1,2,3,4,5),'REVIEW_DISPLAY_DIAGNOSTIC_CASE_INVALID')
         if a.case_number==5:freshness_diagnostic_evidence(Path(c['records']))
         else:
@@ -469,9 +659,21 @@ def main():
     here=Path(__file__).parent;files=[Path(__file__),here/'remote_harness.py',here.parent/'distribution/installation_inputs.py']
     files.append(here/'vision_presenter_page.py')
     files.extend([here/'vision_services_soak.py',here/'vision_native_controls.py'])
+    if a.stability_soak:files.append(here/'vision_soak_drive.py')
     if a.display_diagnostic:files.append(here/'vision_display_diagnostic.py')
+    if a.collector_aba:
+        files.extend(here/name for name in ('vision_stage_guest.py','vision_collector_guest.py','vision_collector_aba.py','vision_observer_aba.py','vision_display_diagnostic.py'))
+        files.append(Path(c['records'])/'vision-collector-aba-plan-20261104.json')
+    if a.stage_profile or a.observer_aba:
+        files.extend(here/name for name in ('vision_stage_latency.py','vision_stage_guest.py','vision_stage_probe.py'))
+        if a.stage_attempt==4 or a.observer_aba:files.extend(here/name for name in ('vision_stage_ui_probe.py','vision_stage_clock.py'))
+        if a.observer_aba:files.extend(here/name for name in ('vision_stage_gate_probe.py','vision_stage_gate_guest.py','vision_observer_aba.py','vision_display_diagnostic.py'))
+        launcher=Path('/Volumes/SDV-Dev/sdv/build/vision-services/stage-profile-launcher-01/stage-launcher')
+        receipt=json.loads(launcher.with_name('result.json').read_bytes())
+        h.require(receipt['outcome']=='PASS_TARGETED_PROFILE_LAUNCHER' and receipt['builderStopped'] and h.digest(launcher)==receipt['sha256'],'REVIEW_STAGE_LAUNCHER_NOT_QUALIFIED')
+        files.append(launcher)
     if a.native_display:files.append(here/'vision_visible_drive.py')
-    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-16' if a.stability_soak and a.stability_attempt==9 or a.display_diagnostic and a.case_number==5 else 'vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
+    context=dict(main=c['main'],host=json.loads((Path(c['records'])/('vision-services-host-16' if a.stage_profile or a.stability_soak and a.stability_attempt==9 or a.display_diagnostic and a.case_number==5 else 'vision-services-host-15' if a.stability_soak and a.stability_attempt==8 else 'vision-services-host-14' if a.display_diagnostic and a.case_number>=3 else 'vision-services-host-13' if a.display_diagnostic and a.case_number==2 or a.stability_soak and a.stability_attempt>=7 else 'vision-services-host-12' if a.display_diagnostic or a.stability_soak and a.stability_attempt>=4 else 'vision-services-host-11' if a.stability_soak else 'vision-services-host-10' if a.native_display else 'vision-services-host-06')/'result.json').read_bytes()),
         files={f.name:h.digest(f) for f in files})
     if a.native_display:
         receipt=Path(c['records'])/'vision-native-display-camera-update-01/result.json';camera=json.loads(receipt.read_bytes())
@@ -480,10 +682,19 @@ def main():
         context.update(nativeDisplayPacket=True,cameraDeliveryReceiptSha256=h.digest(receipt),pageRecoveryProof=a.case_number>=3 or a.stability_soak or a.display_diagnostic)
     if a.stability_soak:context['stabilitySoakSeconds']=10800
     if a.display_diagnostic:context.update(displayDiagnostic=True,displayDiagnosticCase=a.case_number)
+    if a.stage_profile or a.observer_aba:context.update(stageProfile=True)
+    if a.observer_aba:
+        context.update(observerAba=True,pageRecoveryProof=True,recordingPhases=['OFF','ON_60_SECONDS','OFF_60_SECONDS'],waitLimitSeconds=2100,productFixAuthorized=False,comparisonOriginalUiRoutines=original_ui_pins)
+        context['host']=json.loads((Path(c['records'])/'vision-services-host-16/result.json').read_bytes())
+    if a.collector_aba:
+        context.update(collectorAba=True,pageRecoveryProof=True,waitLimitSeconds=2100,phaseSeconds=60,productFixAuthorized=False,
+            wrappersAuthorized=False,clockAuthorized=False,apiAbsoluteCadenceSeconds=5,comparisonOriginalUiRoutines=original_ui_pins)
+        context['host']=json.loads((Path(c['records'])/'vision-services-host-16/result.json').read_bytes())
+    if a.stage_profile and a.stage_attempt==4:context.update(stageUiProbes=True,stageUiProbeOffsetsSeconds=[0,900,1800],comparisonBaseline='vision-stage-latency-03',comparisonOriginalUiRoutines=original_ui_pins)
     h.atomic(records/'context.json',context);h.remote(c['transport'],'umask 077\nmkdir '+shlex.quote(str(remote)),timeout=15)
     options=h.ssh_args(c['transport'])[1:-1];options.remove('-T');i=options.index('-b');options[i:i+2]=['-o','BindAddress='+options[i+1]]
     h.run(['/usr/bin/scp',*options,*map(str,files),str(records/'context.json'),c['transport']['user']+'@'+c['transport']['host']+':'+str(remote)+'/'],timeout=30)
-    if a.stability_soak or a.display_diagnostic:
+    if a.stability_soak or a.display_diagnostic or a.stage_profile or a.observer_aba or a.collector_aba:
         # The M4 owns the entire scenario and output. A disconnected observer
         # cannot break the run's stdout or remove its cleanup owner.
         h.atomic(records/'worker-launch-intent.json',dict(action='launch-owned-m4-worker-once',attemptOnce=True,requiredSoakSeconds=context.get('stabilitySoakSeconds',0)))
@@ -520,7 +731,7 @@ print(json.dumps(out))
                     log.write(json.dumps(progress)+'\n');log.flush();print(json.dumps(progress),flush=True);last=progress
                 if 'result' in snapshot:
                     result=snapshot['result'];h.atomic(records/'result.json',result)
-                    return 0 if result['outcome'] in ('PASS_RETAINED_VISION_API_UI_STABILITY','DIAGNOSTIC_SESSION_ENDED') and all(result['cleanup'].values()) else 1
+                    return 0 if result['outcome'] in ('PASS_RETAINED_VISION_API_UI_STABILITY','DIAGNOSTIC_SESSION_ENDED','STAGE_PROFILE_SESSION_ENDED','OBSERVER_ABA_SESSION_ENDED','COLLECTOR_ABA_SESSION_ENDED') and all(result['cleanup'].values()) else 1
                 time.sleep(15)
     proc=subprocess.Popen(h.ssh_args(c['transport'])+[shlex.join([py,'-I','-B',str(remote/Path(__file__).name),'--worker',str(remote/'context.json')])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     with (records/'progress.jsonl').open('x') as log:

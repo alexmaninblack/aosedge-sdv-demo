@@ -221,6 +221,21 @@ actual duration, process identity, bounded memory, fresh/stale results, new
 crashes and independently verified cleanup. Keep an explicit negative owner-loss
 proof separate from the uninterrupted soak; do not call a shortened run PASS.
 
+For a controlled red-to-green drive, resolve the traffic light in the current
+`Town10HD_Opt` scene. Match stop waypoints on the reference or approach road
+and the expected lane within 15 m of the validated stop reference. Require
+exactly one matching light before engaging Autopilot or changing any signal.
+Report zero or multiple matches; do not choose the closest among several.
+The simulator's actor ID is recorded only for tracking the selected light
+within that episode, not reused to select a light in another run.
+Before enumeration, the fresh CARLA observer must receive a snapshot at least
+as recent as the controller frame with the same ego. Wait at most two seconds
+for the existing tick owner; the observer must never tick the simulator.
+Qualify the new binding and controlled red-to-green drive in the same retained
+session before starting the soak timer. A failed binding or drive must not
+start the timer. After proof, keep the same owners and run the full window with
+periodic drives under the normal signal cycle; do not count preflight time.
+
 UI navigation/structure checks accept the actual closed Analysis-card state,
 including truthful WARMING/UNAVAILABLE. They do not demand AVAILABLE at each
 scheduled tab click. First functional availability, fresh matched-frame proof,

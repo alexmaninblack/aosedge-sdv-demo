@@ -17,6 +17,56 @@ REQUEST=dict(role='test',vmProfile=v.PROFILE,vehicle=dict(localVmId=LOCAL))
 
 
 class VisionProjectionTests(unittest.TestCase):
+    def test_jetson_projects_only_its_update_runtime_credentials(self):
+        hardware = LOCAL.replace('-', '')
+        profile = v.JETSON_PROFILE
+        request = dict(action='trust-configure', role='test', vmProfile=profile,
+                       vehicle=dict(unitId=LOCAL,
+                                    nodeId='22222222-2222-4222-8222-222222222222',
+                                    cloud=dict(lifecycle='ONLINE', identity=dict(
+                                        nodeHardwareId=hardware, nodeType=profile, isPrimary=False))),
+                       generation=7, material=dict(ca='server trust', runtimeCertificate='certificate',
+                                                   runtimeKey='key'))
+        request['fingerprints'] = {'runtime': 'a' * 64}
+        camera = dict(plugin='systemd-slot-component', type=profile+'-camera-access',
+                      isComponent=True, config=dict(componentProfile='camera-access-v1',
+                          workingDir=str(v.RUNTIME), vehicleStateEndpoint='wss://192.168.247.1:6443',
+                          vehicleStateServerName='127.0.0.1'))
+        trust = Mock()
+
+        def local_path(path):
+            if path == '/etc/aos/sm.cfg':
+                return SimpleNamespace(read_bytes=lambda: json.dumps(dict(runtimes=[camera])).encode())
+            return SimpleNamespace(read_text=lambda: hardware)
+
+        with patch.object(v, 'Path', side_effect=local_path), \
+                patch.object(v, 'native_store'), patch.object(v, 'status', return_value={}), \
+                patch.object(v, 'validate_leaf') as leaf, \
+                patch.object(v.ssl, 'PEM_cert_to_DER_cert', return_value=b'leaf'), \
+                patch.object(v.hashlib, 'sha256', return_value=SimpleNamespace(hexdigest=lambda: 'a' * 64)), \
+                patch.object(v.os.path, 'lexists', return_value=False):
+            value = v.execute(request, trust)
+            leaf.assert_called_once_with(trust, request['vehicle'], 'platform-update-runtime',
+                                         'certificate', 'key')
+            source = Mock()
+            v.execute(dict(request, action='trust-probe'), trust, source)
+            source.probe.assert_called_once_with(safe_stop=True, mutual_tls=True,
+                                                 vision=True, jetson=True)
+            request['vehicle']['cloud']['identity']['isPrimary'] = True
+            with self.assertRaisesRegex(ValueError, 'TARGET_MISMATCH'):
+                v.execute(request, trust)
+
+        self.assertTrue(value['smRestarted'])
+        writes = {call.args[0]: call.args[1] for call in trust.write.call_args_list}
+        self.assertEqual(set(writes), {
+            v.INPUTS/'viss-update-ca', v.INPUTS/'viss-update-binding', v.DROPIN,
+            v.STORE/'platform-update-runtime/client.pem', v.STORE/'platform-update-runtime/client-key.pem',
+        })
+        binding = json.loads(writes[v.INPUTS/'viss-update-binding'])
+        self.assertEqual(binding['nodeId'], hardware)
+        self.assertEqual(binding['assignmentGeneration'], 7)
+        trust.activate_consumers.assert_called_once_with(['aos-sm.service'])
+
     def test_active_exec_does_not_substitute_for_native_broker_readiness(self):
         values=dict(Uid='991 991 991 991',Gid='989 989 989 989',Groups='985 986 987 988 989',NoNewPrivs='1',
             **{key:'0000000000000000' for key in ('CapEff','CapPrm','CapInh','CapBnd','CapAmb')})

@@ -20,6 +20,7 @@ import struct
 from uuid import UUID
 
 PROFILE = 'aos-vision-main-qemuarm64-v1'
+JETSON_PROFILE = 'jetson-orin-nano-secondary'
 RUNTIME = Path('/var/aos/workdirs/sm/runtimes/systemd-slot-camera-access')
 INPUTS = RUNTIME/'demo-inputs'
 STORE = Path('/var/aos/iam/vehicle-state')
@@ -345,11 +346,105 @@ def first_install_state():
 def validate_material(trust,item,material):
     """Validate both exact leaves/keys before the first persistent write."""
     for name,role in (('vdp','selected-platform-unit'),('runtime','platform-update-runtime')):
-        san=trust.call(['openssl','x509','-noout','-ext','subjectAltName'],data=material[name+'Certificate']).splitlines()
-        require(len(san)==2 and san[1].strip()=='URI:urn:aosedge:demo:viss-client:v1:'+role+':'+item['unitId']+':'+item['nodeId'],
-            'CERTIFICATE_IDENTITY_INVALID')
-        require(trust.call(['openssl','x509','-pubkey','-noout'],data=material[name+'Certificate'])==
-            trust.call(['openssl','pkey','-pubout'],data=material[name+'Key']),'KEY_MISMATCH')
+        validate_leaf(trust, item, role, material[name+'Certificate'], material[name+'Key'])
+
+
+def validate_leaf(trust, item, role, certificate, key):
+    san = trust.call(['openssl', 'x509', '-noout', '-ext', 'subjectAltName'],
+                     data=certificate).splitlines()
+    expected = 'URI:urn:aosedge:demo:viss-client:v1:' + role + ':' + item['unitId'] + ':' + item['nodeId']
+    require(len(san) == 2 and san[1].strip() == expected, 'CERTIFICATE_IDENTITY_INVALID')
+    require(trust.call(['openssl', 'x509', '-pubkey', '-noout'], data=certificate) ==
+            trust.call(['openssl', 'pkey', '-pubout'], data=key), 'KEY_MISMATCH')
+
+
+def jetson_update(request, trust, source):
+    """Project only the retained Secondary's Safe Stop identity into SM."""
+    action = request['action']
+    require(request.get('role') == 'test' and action in
+            ('trust-configure', 'trust-restore', 'trust-status', 'trust-probe'), 'ACTION_UNSUPPORTED')
+    item = request['vehicle']
+    cloud = item['cloud']
+    hardware = cloud['identity']['nodeHardwareId']
+    require(re.fullmatch('[0-9a-f]{32}', hardware) and
+            Path('/etc/machine-id').read_text().strip() == hardware and
+            Path('/etc/jetson/retained-node-id').read_text().strip() == hardware and
+            cloud['lifecycle'] == 'ONLINE' and cloud['identity']['nodeType'] == JETSON_PROFILE and
+            cloud['identity']['isPrimary'] is False and
+            all(str(UUID(item[key])) == item[key] for key in ('unitId', 'nodeId')),
+            'TARGET_MISMATCH')
+    rows = json.loads(Path('/etc/aos/sm.cfg').read_bytes())['runtimes']
+    camera = [row for row in rows if row['plugin'] == 'systemd-slot-component']
+    require(len(camera) == 1 and camera[0]['type'] == JETSON_PROFILE + '-camera-access' and
+            camera[0].get('isComponent') is True and
+            camera[0]['config']['componentProfile'] == 'camera-access-v1' and
+            camera[0]['config']['workingDir'] == str(RUNTIME) and
+            camera[0]['config']['vehicleStateEndpoint'] == 'wss://192.168.247.1:6443' and
+            camera[0]['config']['vehicleStateServerName'] == '127.0.0.1', 'TARGET_MISMATCH')
+    native_store(trust)
+    if action == 'trust-status':
+        return status(trust)
+    if action == 'trust-probe':
+        require(source is not None, 'PROBE_OWNER_REQUIRED')
+        return source.probe(safe_stop=True, mutual_tls=True, vision=True, jetson=True)
+
+    generation = request['generation']
+    require(type(generation) is int and 1 <= generation < 2**63, 'GENERATION_INVALID')
+    credentials = {
+        'ca': ('viss-update-ca', INPUTS/'viss-update-ca', 0o644),
+        'runtimeCertificate': ('viss-update-certificate', STORE/'platform-update-runtime/client.pem', 0o600),
+        'runtimeKey': ('viss-update-private-key', STORE/'platform-update-runtime/client-key.pem', 0o600),
+    }
+    material = (request['material'] if action == 'trust-configure' else
+                {key: read(path, mode) for key, (_, path, mode) in credentials.items()})
+    require(set(material) == set(credentials) and
+            all(isinstance(value, str) and 0 < len(value) < 16384 for value in material.values()),
+            'MATERIAL_INVALID')
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(material['runtimeCertificate'])).hexdigest()
+    require(request['fingerprints'] == {'runtime': fingerprint}, 'FINGERPRINT_CHANGED')
+    validate_leaf(trust, item, 'platform-update-runtime', material['runtimeCertificate'], material['runtimeKey'])
+    binding_path = INPUTS/'viss-update-binding'
+    binding = dict(schemaVersion=1, unitId=item['unitId'], nodeId=hardware,
+                   role='PLATFORM_UPDATE_RUNTIME', clientCertificateSha256=fingerprint,
+                   assignmentGeneration=generation)
+    declarations = [(name, path) for name, path, _ in credentials.values()]
+    declarations.append(('viss-update-binding', binding_path))
+    dropin = '[Service]\n' + ''.join(f'LoadCredential={name}:{path}\n' for name, path in declarations)
+    expected = {path: (material[key], mode) for key, (_, path, mode) in credentials.items()}
+    expected[binding_path] = (json.dumps(binding, sort_keys=True), 0o644)
+    persistent = [path for path in expected if os.path.lexists(path)]
+    require(len(persistent) == len(expected) or (not persistent and action == 'trust-configure'),
+            'PARTIAL_ENROLLMENT')
+    for path in persistent:
+        value, mode = expected[path]
+        require(read(path, mode) == value, 'ENROLLMENT_CONFLICT')
+    has_dropin = os.path.lexists(DROPIN)
+    if has_dropin:
+        require(bool(persistent) and read(DROPIN, 0o644) == dropin, 'ENROLLMENT_CONFLICT')
+        live = Path('/run/credentials/aos-sm.service')
+        if all((live/name).is_file() and
+               (live/name).read_text() == expected[path][0] for name, path in declarations):
+            return dict(configured=True, noOp=True, **status(trust))
+
+    require(not os.path.lexists(RUNTIME/'state/transaction.json'), 'COMPONENT_TRANSACTION_ACTIVE')
+    created = []
+    try:
+        if not persistent:
+            for path, (value, mode) in expected.items():
+                require(trust.write(path, value, mode), 'ENROLLMENT_CONFLICT')
+                created.append(path)
+        if not has_dropin:
+            require(trust.write(DROPIN, dropin, 0o644), 'ENROLLMENT_CONFLICT')
+            created.append(DROPIN)
+        trust.call(['systemctl', 'daemon-reload'])
+    except BaseException:
+        for path in reversed(created):
+            value, mode = (dropin, 0o644) if path == DROPIN else expected[path]
+            require(read(path, mode) == value, 'ENROLLMENT_CONFLICT')
+            path.unlink()
+        raise
+    trust.activate_consumers(['aos-sm.service'])
+    return dict(configured=True, noOp=False, smRestarted=True, **status(trust))
 
 
 def initial_projection(request,trust,item,material,expected):
@@ -556,6 +651,8 @@ def pending_replacement_projection(request,trust,item,material,expected):
 
 
 def execute(request, trust, source=None):
+    if request.get('vmProfile') == JETSON_PROFILE:
+        return jetson_update(request, trust, source)
     action = request['action']
     item, hardware = identity(request, provisioned=action not in ('factory-role', 'configure') or bool(request['vehicle'].get('unitId')))
     if action == 'factory-role':

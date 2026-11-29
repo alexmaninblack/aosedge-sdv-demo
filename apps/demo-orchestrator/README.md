@@ -83,3 +83,18 @@ Use [Contributing](../../CONTRIBUTING.md) and the
 need their targeted isolated tests; installed/live checks run on the dedicated
 M1, not the development Mac. Actual scenarios own preflight, actions, independent
 effects, timings, diagnostics and verified final closure.
+
+## Jetson Safe Stop projection
+
+For a physical Jetson Secondary, the Source owner can send
+`platformUpdateRuntimeNodeId` in its existing Gateway select request.
+The Main Node UUID and its telemetry certificate stay in
+`nodeId` and `selectedPlatformUnitCertificateSha256`. The update
+certificate identifies the Secondary in the same Unit.
+
+The `jetson-orin-nano-secondary` guest profile verifies the retained
+hardware ID, provisioned Secondary identity, Camera runtime and native
+store before projecting the update credentials. The projection loads only
+the four Safe Stop inputs for Jetson's Service Manager. The root network
+probe uses the same fixed peer, mTLS identity and VISS paths. The native
+runtime decides whether the observed controller state permits activation.
