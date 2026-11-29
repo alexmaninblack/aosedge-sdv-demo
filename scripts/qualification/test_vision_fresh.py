@@ -15,14 +15,19 @@ class FreshRetirementTests(unittest.TestCase):
         return dict(vmProfile='aos-vision-main-qemuarm64-v1',currentVehicle=None,source=dict(state='STOPPED'),
             vehicles=dict(test=dict(unitId=worker.OLD_UNIT,nodeId=worker.OLD_NODE,localVmId=worker.OLD_VM,runtime=dict(state='STOPPED'))))
     def test_only_exact_discarded_vision_is_accepted(self):
-        root=Path('/Users/alexagizim')/worker.INSTANCE;state=self.state()
+        root=Path.home()/worker.INSTANCE;state=self.state()
         self.assertEqual(worker.target(root,state)['unitId'],worker.OLD_UNIT)
         for field in ('unitId','nodeId','localVmId'):
             other=copy.deepcopy(state);other['vehicles']['test'][field]='foreign'
             with self.assertRaises(ValueError):worker.target(root,other)
-        with self.assertRaises(ValueError):worker.target(Path('/Users/alexagizim/SDV-Lab-Data'),state)
+        with self.assertRaises(ValueError):worker.target(Path.home()/'SDV-Lab-Data',state)
         state['currentVehicle']='test'
         with self.assertRaises(ValueError):worker.target(root,state)
+    def test_foreign_home_remains_outside_the_disposable_scope(self):
+        home=Path('/fixture/operator')
+        with patch.object(worker.Path,'home',return_value=home):
+            self.assertEqual(worker.target(home/worker.INSTANCE,self.state())['unitId'],worker.OLD_UNIT)
+            with self.assertRaises(ValueError):worker.target(Path('/fixture/foreign')/worker.INSTANCE,self.state())
     def test_absence_uses_selected_set_not_main_title_lookup(self):
         from aosedge_demo_orchestrator.units import UnitService
         from types import SimpleNamespace

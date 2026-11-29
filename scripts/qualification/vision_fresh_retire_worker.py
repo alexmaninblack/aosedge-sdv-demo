@@ -23,7 +23,7 @@ def require(ok,code):
 
 
 def target(root,state):
-    require(root==Path('/Users/alexagizim')/INSTANCE and not root.is_symlink(),'EXACT_DISPOSABLE_ROOT_REQUIRED')
+    require(root==Path.home()/INSTANCE and not root.is_symlink(),'EXACT_DISPOSABLE_ROOT_REQUIRED')
     item=state['vehicles']['test']
     require(set(state['vehicles'])=={'test'} and item['unitId']==OLD_UNIT and item['nodeId']==OLD_NODE
         and item['localVmId']==OLD_VM and state['vmProfile']=='aos-vision-main-qemuarm64-v1','DISPOSABLE_IDENTITY_CHANGED')
@@ -112,7 +112,7 @@ def main():
             overlay.unlink();factory.unlink();result['removed'] += [str(overlay),str(factory)]
         # All native lifecycle owners have completed. Remove only the remaining
         # disposable selection/config/Source state, not its external package.
-        require(native==Path('/Users/alexagizim')/INSTANCE and not native.is_symlink(),'ROOT_CHANGED')
+        require(native==Path.home()/INSTANCE and not native.is_symlink(),'ROOT_CHANGED')
         held=subprocess.run(['/usr/sbin/lsof','-t','+D',str(native)],capture_output=True,text=True,timeout=20)
         require(held.returncode==1 and not held.stdout,'DISPOSABLE_ROOT_HAS_OPEN_HANDLE')
         entries=list(native.rglob('*'))

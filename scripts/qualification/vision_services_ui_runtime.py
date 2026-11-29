@@ -17,7 +17,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--config',type=Path,required=True)
     parser.add_argument('--signed-browser',action='store_true');parser.add_argument('--finish-signed-browser',action='store_true');args=parser.parse_args();c=configuration(args.config)
     build=Path('/Volumes/SDV-Dev/sdv/build/vision-services/ui-runtime-01');archive=build/'headed-runtime.tar'
-    node=Path('/Users/alexagizim/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node')
+    node=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node'
     module=build/'node_modules/playwright-core';browser=build/'browsers/chromium-1234/chrome-mac-arm64'
     h.require(json.loads((module/'package.json').read_bytes())['version']=='1.62.1','UI_RUNTIME_VERSION_CHANGED')
     if args.finish_signed_browser:return finish_signed_browser(c,build,node)

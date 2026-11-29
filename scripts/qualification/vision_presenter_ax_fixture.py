@@ -22,7 +22,7 @@ def run(context):
     import aosedge_demo_orchestrator
     aosedge_demo_orchestrator.__path__.insert(0,str(bundle/'Contents/Resources/tooling/aosedge-sdv-demo/apps/demo-orchestrator/src/aosedge_demo_orchestrator'))
     from aosedge_demo_orchestrator import presenter,vision_presenter,vision_observation,vision_bootstrap
-    native=Path('/Users/alexagizim/SDV-Vision-Camera-Image-Lab-Data')
+    native=Path.home()/'SDV-Vision-Camera-Image-Lab-Data'
     journal='.run/demo-current/journal.json'
     retained={p:(p/journal).read_bytes() for p in [native,*[Path.home()/n for n in vision_bootstrap.RETAINED_INSTANCE_NAMES]]}
     config=json.loads((native/'.local/demo-control/workspace/state.json').read_bytes())['workspace']
