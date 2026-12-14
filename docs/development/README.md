@@ -10,6 +10,9 @@ Google login; fresh-host source reproduction remains a separate gate.
 
 ## Choose the owner
 
+For Vision Pilot offline verification and the final human decision, see the
+[Paperclip and AI-DLC handoff](vision-offline-handoff.md).
+
 | Change | Owning repository / boundary |
 | --- | --- |
 | CARLA physics, maps or simulator build | Maintained CARLA/Unreal sources; licensed dependency lifecycle |
