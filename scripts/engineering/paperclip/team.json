@@ -1,0 +1,149 @@
+{
+  "agent": {
+    "name": "SDV Engineering Coordinator",
+    "harness": "codex_local",
+    "timeoutSeconds": 360,
+    "workingDirectory": "/paperclip/agent-tools/sdv-coordinator/workspace",
+    "appendInstructions": "project-change-coordinator.md",
+    "model": "gpt-6.3-astra",
+    "effort": "max",
+    "instructions": "paperclip/roles/agent.md",
+    "tools": "paperclip/tools/sdv-coordinator.toml",
+    "requiredEnvironmentNames": [],
+    "extraArguments": [
+      "--cd",
+      "/paperclip/agent-tools/sdv-coordinator/workspace",
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "multi_agent_v2",
+      "--skip-git-repo-check",
+      "--trust"
+    ]
+  },
+  "lead": {
+    "name": "Vision Pilot Project Agent",
+    "harness": "codex_local",
+    "timeoutSeconds": 360,
+    "workingDirectory": "/paperclip/agent-tools/vision-project-agent/workspace",
+    "appendInstructions": "project-change-lead.md",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "instructions": "paperclip/roles/lead.md",
+    "tools": "paperclip/tools/vision-project-agent.toml",
+    "requiredEnvironmentNames": [
+      "SDV_VISION_PROJECT",
+      "SDV_VISION_RUNNER"
+    ],
+    "extraArguments": [
+      "--cd",
+      "/paperclip/agent-tools/vision-project-agent/workspace",
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "multi_agent_v2",
+      "--skip-git-repo-check",
+      "--trust"
+    ]
+  },
+  "engineer": {
+    "name": "Vision Pilot Component Engineer",
+    "harness": "codex_local",
+    "timeoutSeconds": 360,
+    "workingDirectory": "/paperclip/agent-tools/vision-baseline/workspace",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "instructions": "paperclip/roles/engineer.md",
+    "tools": "paperclip/tools/vision-baseline.toml",
+    "extraArguments": [
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "multi_agent_v2",
+      "--skip-git-repo-check",
+      "--trust"
+    ],
+    "requiredEnvironmentNames": []
+  },
+  "qa": {
+    "name": "SDV Verification Lead",
+    "harness": "codex_local",
+    "timeoutSeconds": 360,
+    "workingDirectory": "/paperclip/agent-tools/vision-baseline/workspace",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "instructions": "paperclip/roles/qa.md",
+    "tools": "paperclip/tools/vision-baseline.toml",
+    "extraArguments": [
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "multi_agent_v2",
+      "--skip-git-repo-check",
+      "--trust"
+    ],
+    "requiredEnvironmentNames": []
+  },
+  "reviewer": {
+    "name": "SDV Independent Reviewer",
+    "harness": "codex_local",
+    "timeoutSeconds": 360,
+    "workingDirectory": "/paperclip/agent-tools/vision-baseline/workspace",
+    "model": "gpt-6.3-astra",
+    "effort": "high",
+    "instructions": "paperclip/roles/reviewer.md",
+    "tools": "paperclip/tools/vision-baseline.toml",
+    "extraArguments": [
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "hooks",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "multi_agent_v2",
+      "--skip-git-repo-check",
+      "--trust"
+    ],
+    "requiredEnvironmentNames": []
+  },
+  "runner": {
+    "name": "AI-DLC Vision Runner",
+    "harness": "process",
+    "timeoutSeconds": 600,
+    "workingDirectory": "/workflow",
+    "command": "python3",
+    "arguments": [
+      "/workflow/adapter.py"
+    ],
+    "requiredEnvironmentNames": [
+      "SDV_VISION_PROJECT"
+    ]
+  }
+}

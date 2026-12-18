@@ -8,7 +8,17 @@ Start with the [developer route](../getting-started/reproduce-demo.md) or
 sources/inputs and the engineering installer. Public developer inputs need no
 Google login; fresh-host source reproduction remains a separate gate.
 
+Use the [Phase 1.1 source check](engineering-checkpoint.md) to verify the
+engineering workflow and the Vision Pilot specification from two clones.
+
 ## Choose the owner
+
+Use the [engineering team and rollout plan](../planning/active/sdv-engineering-team.md)
+to identify the responsible team. Use the [project profile guide](project-profile.md)
+for registration, the current tool list and offline checks.
+
+The [SDV Lab delivery plan](sdv-agent-delivery.md) defines decision authority,
+handoffs and the evidence required before extending the pilot.
 
 For Vision Pilot offline verification and the final human decision, see the
 [Paperclip and AI-DLC handoff](vision-offline-handoff.md).

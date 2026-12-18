@@ -9,6 +9,10 @@ owned by the [baseline](../qualification/current-baseline.md), not a plan's date
 
 ## Remaining work
 
+- [SDV Lab engineering team and rollout plan](active/sdv-engineering-team.md)
+  defines shared responsibilities, project profiles and the Vision Pilot
+  reference implementation for cross-project delivery.
+
 - [Presenter stability and clarity](active/presenter-ui-stability.md): one
   source/fixture/package/API/UI packet; retained Test and separate review branch.
 

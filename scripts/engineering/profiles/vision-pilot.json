@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "vision-pilot",
+  "name": "Vision Pilot",
+  "repository": "alexmaninblack/vision-pilot-services",
+  "branch": "main",
+  "specification": "specification/component-requirements-draft.json",
+  "snapshotPrefix": "vision-specification",
+  "contract": "dependencies/integration-contract.json",
+  "components": {
+    "Perception": {
+      "entry": "apps/perception/vision_perception/__main__.py",
+      "references": ["tests/test_perception.py", "common/vision_common/temporal.py"]
+    },
+    "Assessment": {
+      "entry": "apps/assessment/vision_assessment/__main__.py",
+      "references": ["tests/test_assessment.py", "common/vision_common/temporal.py"]
+    }
+  },
+  "sharedRoots": ["common"],
+  "testRoot": "tests",
+  "documentRoot": "docs",
+  "roles": {
+    "projectAgent": "lead",
+    "requirementsEngineer": "lead",
+    "softwareArchitect": "lead",
+    "softwareEngineer": "engineer",
+    "verificationEngineer": "qa",
+    "independentReviewer": "reviewer"
+  },
+  "runtime": "paperclip-agent-settings",
+  "adapter": "python-unittest",
+  "verification": {
+    "mode": "offline",
+    "suite": "tools/check.py",
+    "dependencies": "requirements-test.txt",
+    "deliveryLimit": "draft"
+  },
+  "workflow": "vision-aidlc",
+  "deliveryLabel": "Vision delivery automation",
+  "branchSuffix": "vision-change"
+}

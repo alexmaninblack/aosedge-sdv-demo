@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[mcp_servers.sdv_candidate]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-execution/vision_execution.py", "specialist"]
+enabled_tools = ["inspect_assignment", "record_decision", "run_assignment"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 125
+
+[mcp_servers.sdv_candidate.tools.inspect_assignment]
+approval_mode = "approve"
+
+[mcp_servers.sdv_candidate.tools.record_decision]
+approval_mode = "approve"
+
+[mcp_servers.sdv_candidate.tools.run_assignment]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-decisions/vision_decisions.py"]
+enabled_tools = ["read_pending_decision", "record_assessment"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_decisions.tools.read_pending_decision]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions.tools.record_assessment]
+approval_mode = "approve"

@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+name: sdv-engineering
+
+services:
+  db:
+    image: docker.io/library/postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: paperclip
+      POSTGRES_USER: paperclip
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      PGDATA: /var/lib/postgresql/data/pgdata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paperclip -d paperclip"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - ../postgres:/var/lib/postgresql/data
+    networks: [database]
+
+  paperclip:
+    # The local catalog extension is scoped to the pinned Paperclip server.
+    command: ["node", "--import", "/opt/sdv-codex-catalog/install.mjs", "server/dist-runtime/index.mjs"]
+    image: ghcr.io/paperclipai/paperclip@sha256:ab6ee18e02ff5ea985339753dff3c1d5aec0318f1024be8e450d6f5ea71c0c57
+    restart: unless-stopped
+    stop_grace_period: 90s
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3100"
+      SERVE_UI: "true"
+      PAPERCLIP_HOME: /paperclip
+      PAPERCLIP_DEPLOYMENT_MODE: authenticated
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+      PAPERCLIP_PUBLIC_URL: &board_url ${PAPERCLIP_PUBLIC_URL:-http://127.0.0.1:3120}
+      PAPERCLIP_AUTH_BASE_URL_MODE: explicit
+      PAPERCLIP_AUTH_PUBLIC_BASE_URL: *board_url
+      BETTER_AUTH_URL: *board_url
+      BETTER_AUTH_TRUSTED_ORIGINS: *board_url
+      PAPERCLIP_SECRETS_STRICT_MODE: "true"
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set a session signing key}
+      PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${PAPERCLIP_TOOL_ACTION_SIGNING_SECRET:?Set a tool approval signing key}
+      DATABASE_URL: postgres://paperclip:${POSTGRES_PASSWORD}@db:5432/paperclip
+      HEARTBEAT_SCHEDULER_ENABLED: "false"
+      DO_NOT_TRACK: "1"
+      SDV_CODEX_CATALOG_COMPANY: "${SDV_CODEX_CATALOG_COMPANY:?Set the local company ID}"
+      # Shared Codex menu. This list replaces the built-in catalog for all Codex agents.
+      PAPERCLIP_ADAPTER_MODELS: "{\"codex_local\":[{\"id\":\"gpt-6.3-astra\",\"label\":\"gpt-6.3-astra\"},{\"id\":\"gpt-6.2-sol\",\"label\":\"gpt-6.2-sol\"},{\"id\":\"gpt-6.2-astra\",\"label\":\"gpt-6.2-astra\"},{\"id\":\"gpt-6.1-sol\",\"label\":\"gpt-6.1-sol\"},{\"id\":\"gpt-6-astra\",\"label\":\"gpt-6-astra\"},{\"id\":\"gpt-6-sol\",\"label\":\"gpt-6-sol\"},{\"id\":\"gpt-6-luna\",\"label\":\"gpt-6-luna\"},{\"id\":\"gpt-5.6-sol\",\"label\":\"gpt-5.6-sol\"},{\"id\":\"gpt-5.6-terra\",\"label\":\"gpt-5.6-terra\"},{\"id\":\"gpt-5.6-luna\",\"label\":\"gpt-5.6-luna\"},{\"id\":\"gpt-5.5\",\"label\":\"gpt-5.5\"},{\"id\":\"gpt-5.4\",\"label\":\"gpt-5.4\"},{\"id\":\"gpt-5.4-mini\",\"label\":\"gpt-5.4-mini\"},{\"id\":\"gpt-5\",\"label\":\"gpt-5\"},{\"id\":\"gpt-5-mini\",\"label\":\"gpt-5-mini\"},{\"id\":\"gpt-5-nano\",\"label\":\"gpt-5-nano\"},{\"id\":\"o3\",\"label\":\"o3\"},{\"id\":\"o4-mini\",\"label\":\"o4-mini\"},{\"id\":\"o3-mini\",\"label\":\"o3-mini\"},{\"id\":\"codex-mini-latest\",\"label\":\"Codex Mini\"}]}"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3120:3100"
+    volumes:
+      - ../paperclip:/paperclip
+      - type: bind
+        source: ./codex-catalog/runtime
+        target: /opt/sdv-codex-catalog
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./workflow/adapter.py:/workflow/adapter.py:ro
+      - ../workflow-queue:/workflow/queue
+    networks: [default, database]
+networks:
+  database:
+    internal: true

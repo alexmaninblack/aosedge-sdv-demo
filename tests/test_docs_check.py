@@ -48,7 +48,20 @@ class DocumentationCheckTests(unittest.TestCase):
                 shutil.copy2(source, destination)
         # Linked source files must exist even though this fixture only reads
         # documentation and never executes any of these tools or build recipes.
+        for pattern in ("scripts/engineering/*.py", "tests/test_project_*.py", "tests/test_vision_*.py"):
+            for source in ROOT.glob(pattern):
+                destination = root / source.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
         for relative_path in (
+            "scripts/engineering/profiles/vision-pilot.json",
+            "scripts/engineering/paperclip/compose.yml.template",
+            "scripts/engineering/paperclip/module-map.json",
+            "scripts/engineering/paperclip/reference.json",
+            "scripts/engineering/paperclip/runner.Dockerfile",
+            "scripts/engineering/paperclip/runner.yml",
+            "scripts/engineering/paperclip/team.json",
+            "scripts/engineering/paperclip/codex-catalog/test.mjs",
             "lab", "scripts/prepare-macos.sh", "scripts/aosedge-sdv-lab.sh",
             "tests/upstream/cm-lock-harness/CMakeLists.txt",
             "tests/upstream/cm-lock-harness/probe.cpp",

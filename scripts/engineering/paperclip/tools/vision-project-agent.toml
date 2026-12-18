@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[mcp_servers.vision_project]
+command = "python3"
+args = ["-B", "/paperclip/agent-tools/sdv-coordinator/lead.py"]
+tool_timeout_sec = 95
+enabled_tools = ["read_vision_sources", "record_vision_answer", "run_vision_runner", "complete_vision_handoff"]
+env_vars = ["PAPERCLIP_API_URL", "PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID", "PAPERCLIP_TASK_ID", "PAPERCLIP_AGENT_ID", "PAPERCLIP_WAKE_COMMENT_ID", "SDV_VISION_PROJECT", "SDV_VISION_RUNNER"]
+
+[mcp_servers.vision_project.tools.read_vision_sources]
+approval_mode = "approve"
+
+[mcp_servers.vision_project.tools.record_vision_answer]
+approval_mode = "approve"
+
+[mcp_servers.vision_project.tools.run_vision_runner]
+approval_mode = "approve"
+
+[mcp_servers.vision_project.tools.complete_vision_handoff]
+approval_mode = "approve"
+
+[mcp_servers.sdv_candidate]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-execution/vision_execution.py", "specialist"]
+enabled_tools = ["inspect_assignment", "record_decision"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 125
+
+[mcp_servers.sdv_candidate.tools.inspect_assignment]
+approval_mode = "approve"
+
+[mcp_servers.sdv_candidate.tools.record_decision]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-decisions/vision_decisions.py"]
+enabled_tools = ["read_pending_decision", "record_assessment"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_decisions.tools.read_pending_decision]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions.tools.record_assessment]
+approval_mode = "approve"

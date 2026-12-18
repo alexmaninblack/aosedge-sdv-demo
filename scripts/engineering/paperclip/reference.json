@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "profile": {
+    "id": "vision-pilot",
+    "revision": "7c7a1afe4bc861158704df2947ddf002d04c396660a7ff0f557c1ef33f60f352"
+  },
+  "vision": {
+    "repository": "alexmaninblack/vision-pilot-services",
+    "branch": "codex/vision-specification-1-0",
+    "tree": "3e0b3eabb0c7066570e1dd9dd0b872edbf3e3fb0"
+  },
+  "aidlc": {
+    "version": "2.11.5",
+    "sourceRef": "refs/tags/v2.11.5",
+    "sourceDigest": "30d674ed196c7051222130ce344bf513c82eff2b",
+    "distribution": "codex",
+    "provider": "current",
+    "sha256": {
+      "aidlc-darwin-arm64": "ad7b27e1cb6a23badf646bb38120bcd970b0b1b3bef8130b3ce687b17041d3c5",
+      "aidlc-linux-arm64": "b8d3e5d0b0b2900bdac3a62309a35ba16771e456c87aeabb984206414bcc5c3a",
+      "aidlc-runtime-2.11.5.tar.gz": "5812f60f263b6b41d555bc57040c33c803100476a8378075bcd1568b48f69bed"
+    }
+  }
+}

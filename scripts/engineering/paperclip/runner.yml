@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+services:
+  ai-dlc:
+    profiles: [offline]
+    image: sdv-engineering-ai-dlc:2.11.5-codex-0.174.0
+    build:
+      context: .
+      dockerfile: runner.Dockerfile
+      additional_contexts:
+        releases: ../downloads
+    network_mode: none
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    volumes:
+      - ../workspaces:/work

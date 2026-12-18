@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-License-Identifier: MIT
+
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[mcp_servers.sdv_lab]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/sdv-coordinator/vision_advisory.py"]
+enabled_tools = ["vision_status", "vision_trace", "prepare_vision_check", "vision_delivery_status", "sdv_delivery_plan", "vision_impact"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_lab.tools.vision_status]
+approval_mode = "approve"
+
+[mcp_servers.sdv_lab.tools.vision_trace]
+approval_mode = "approve"
+
+[mcp_servers.sdv_lab.tools.prepare_vision_check]
+approval_mode = "approve"
+
+[mcp_servers.sdv_lab.tools.vision_delivery_status]
+approval_mode = "approve"
+
+[mcp_servers.sdv_lab.tools.sdv_delivery_plan]
+approval_mode = "approve"
+
+[mcp_servers.sdv_lab.tools.vision_impact]
+approval_mode = "approve"
+
+[mcp_servers.sdv_execution]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-execution/vision_execution.py", "coordinator"]
+enabled_tools = ["coverage_status"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_execution.tools.coverage_status]
+approval_mode = "approve"
+
+[mcp_servers.sdv_feature]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-feature/feature.py"]
+enabled_tools = ["feature_progress", "delegate_project_change"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_feature.tools.feature_progress]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions]
+command = "python3"
+args = ["-I", "-B", "/paperclip/agent-tools/vision-decisions/vision_decisions.py"]
+enabled_tools = ["read_pending_decision", "record_assessment"]
+env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
+tool_timeout_sec = 25
+
+[mcp_servers.sdv_decisions.tools.read_pending_decision]
+approval_mode = "approve"
+
+[mcp_servers.sdv_decisions.tools.record_assessment]
+approval_mode = "approve"
+
+[mcp_servers.sdv_feature.tools.delegate_project_change]
+approval_mode = "approve"
