@@ -29,6 +29,9 @@ def write(file, data):
 
 class StageHandoff(unittest.TestCase):
     def setUp(self):
+        # The worker imports stage handlers lazily, even when this suite runs alone.
+        tools = str(Path(delivery.__file__).parent)
+        self.enterContext(patch.object(sys, "path", [tools, *sys.path]))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         home = self.home = Path(tmp.name).resolve()
@@ -93,8 +96,8 @@ class StageHandoff(unittest.TestCase):
         write(home / "decision-route.json", {})
         write(home / "paperclip/agent-tools/sdv-coordinator/evidence.json", dict(draft={}))
         self.run = self.folder / "transitions" / self.answer["id"]
-        self.scope = home / "intent"
-        self.scope.mkdir()
+        self.scope = home / "aidlc/spaces/default/intents/intent"
+        self.scope.mkdir(parents=True)
         self.thread = uid()
 
     def api(self, path):
@@ -215,7 +218,7 @@ class StageHandoff(unittest.TestCase):
             patch.object(
                 stages.relay,
                 "native_command",
-                return_value=(self.scope.parents[4], ["codex", "exec", "-"], {}),
+                return_value=(self.home, ["codex", "exec", "-"], {}),
             ),
             patch.object(
                 stages.subprocess, "Popen", return_value=SimpleNamespace(pid=1234)
@@ -236,6 +239,7 @@ class StageHandoff(unittest.TestCase):
             self.run.parent.mkdir()
             stages.launch(*args)
             self.assertEqual(popen.call_args.args[0][-3:], ["resume", self.thread, "-"])
+            self.assertEqual(popen.call_args.kwargs["cwd"], self.home)
             self.assertNotEqual(popen.call_args.kwargs["stderr"], stages.subprocess.STDOUT)
             body = (self.run / "input.txt").read_text()
             self.assertIn("only to Units Generation", body)
