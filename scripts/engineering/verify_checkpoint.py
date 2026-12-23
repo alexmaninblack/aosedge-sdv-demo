@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 EPAM Systems, Inc.
 # SPDX-License-Identifier: MIT
-"""Check the two Phase 1.1 source trees without starting either application."""
+"""Check the engineering and Vision source trees without starting either application."""
 
 import argparse
 import ast
@@ -50,7 +50,12 @@ def check_team(profile):
     modules = read(PC / "module-map.json")
     team = read(PC / "team.json")
     require(set(team) == set(profile["roles"].values()) | {"agent", "runner"}, "Role mismatch")
-    require(len(modules) == 76, "Unexpected module inventory")
+    require(len(modules) == 78, "Unexpected module inventory")
+    for location in ("deployment/vision-delivery", "paperclip/agent-tools/vision-feature"):
+        require(
+            modules.get(location + "/project_catalog.py") == "project_catalog.py",
+            "Missing host or coordinator catalog transport",
+        )
     for path in set(modules.values()):
         ast.parse(source(path).read_bytes())
     for name, role in team.items():

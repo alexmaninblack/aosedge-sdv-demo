@@ -684,8 +684,10 @@ Link the original message. Retain it unchanged as private provenance.
 
 The coordinator maps the request to existing requirements and inspects a
 read-only component catalog with feature_progress. It proposes one statement
-or short line range through delegate_project_change. The installer snapshots
-Git main and open work. Refresh the catalog after a baseline change.
+or short line range through delegate_project_change. The host refreshes Git
+main and open work on demand at preview and handoff. Large comparisons
+require separate page reads by the coordinator and project lead. See the
+[comparison rules](project-profile.md#compare-open-work-before-delegation).
 The worker independently checks the owner message, run, project, Git revision,
 source digest, open PRs, proposed files and lead pass. Only then does it
 register the bounded scope, keyed by the chat request UUID or the immutable

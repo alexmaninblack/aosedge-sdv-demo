@@ -8,6 +8,39 @@ import re
 import project_profile as profiles
 import project_scope as scope
 
+PAGE_CHARS = 9000
+MAX_PAGES = 32
+
+
+def page_count(patches):
+    return sum((len(text) + PAGE_CHARS - 1) // PAGE_CHARS for text in patches.values())
+
+
+def review_pages(plan):
+    """Expose the complete comparison in bounded, deterministic slices to both reviewers."""
+    refs = plan.get("reviewedReferences", [])
+    if sum(len(s) for row in refs for s in row["patches"].values()) <= PAGE_CHARS:
+        return plan, []
+    index, pages = [], []
+    for row in refs:
+        files = []
+        for path, patch in sorted(row["patches"].items()):
+            first = len(pages) + 1
+            for offset in range(0, len(patch), PAGE_CHARS):
+                pages.append(
+                    dict(
+                        number=row["number"],
+                        head=row["head"],
+                        path=path,
+                        offset=offset,
+                        patch=patch[offset : offset + PAGE_CHARS],
+                    )
+                )
+            files.append(dict(path=path, first=first, last=len(pages), chars=len(patch)))
+        index.append(dict(number=row["number"], base=row["base"], head=row["head"], files=files))
+    require(len(pages) <= MAX_PAGES, "Too many comparison pages.")
+    return dict(plan, reviewedReferences=index), pages
+
 
 def require(test, reason):
     if not test:
@@ -260,10 +293,10 @@ def assess(profile, draft, msg, data, plan):
                     return dict(
                         result,
                         route="reconcile",
-                        reason="Incomplete or stale read-only PR evidence. Refresh the catalog before delegation.",
+                        reason=f"PR #{row['number']} lacks a complete supported comparison at the pinned revisions. Verify paths, text coverage and size before delegation.",
                     )
                 packets.append(snapshot)
-            if sum(len(patch) for row in packets for patch in row["patches"].values()) > 24000:
+            if sum(page_count(row["patches"]) for row in packets) > MAX_PAGES:
                 return dict(
                     result,
                     route="reconcile",

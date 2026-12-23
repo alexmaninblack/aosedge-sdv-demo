@@ -16,6 +16,7 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 TOOL_MODULES = (
+    "project_catalog.py",
     "project_change.py",
     "project_scope.py",
     "project_intake.py",
@@ -80,6 +81,12 @@ def tool_config(text):
         flags=re.M,
     )
     check(count == 1)
+    if "tool_timeout_sec" in data and data["tool_timeout_sec"] < 105:
+        block, count = re.subn(
+            r"^tool_timeout_sec\s*=.*$", "tool_timeout_sec = 105", block, flags=re.M
+        )
+        check(count == 1)
+        data["tool_timeout_sec"] = 105
     rest = re.sub(
         r"^\[mcp_servers\.sdv_feature\.tools\.delegate_vision_feature\]\n[^\[]*",
         "",
@@ -173,6 +180,7 @@ def retired_routes(root, manifest):
     """Retire the old intake and only the completed SDV-66 verification enrollment."""
     retired = {}
     for key in (
+        "paperclip/agent-tools/vision-feature/catalog.json",
         "paperclip/agent-tools/vision-feature/recheck.json",
         "deployment/vision-delivery/recheck.json",
     ):
@@ -279,6 +287,7 @@ def configure(root, evidence, project_name):
         "project_profile",
         "project_python",
         "project_sources",
+        "project_catalog",
     ):
         path = HERE / (stem + ".py")
         data[rt / path.name] = path.read_bytes()
@@ -289,6 +298,8 @@ def configure(root, evidence, project_name):
         check(profiles.registration(profile, vd.read(at / sub / "binding.json")) == record)
         data[at / sub / "project-registration.json"] = registration
         for filename in TOOL_MODULES:
+            if filename == "project_catalog.py" and sub != "vision-feature":
+                continue
             data[at / sub / filename] = data[rt / filename]
     feature_binding = at / "vision-feature/binding.json"
     previous_binding = vd.read(feature_binding)
@@ -301,8 +312,8 @@ def configure(root, evidence, project_name):
         del manifest[str(path.relative_to(root))]
     project = board.call("/api/projects/" + cfg["project"])
     draft = vd.read(at / "sdv-coordinator/evidence.json")["draft"]
-    catalog = project_sources.catalog(profile, host, cfg, draft, project)
-    data[at / "vision-feature/catalog.json"] = (json.dumps(catalog, indent=2) + "\n").encode()
+    # Preflight the source registration without pinning a stale runtime catalog.
+    project_sources.catalog(profile, host, cfg, draft, project)
     data[at / "vision-feature/feature.py"] = (HERE / "project_feature.py").read_bytes()
     data[at / "vision-execution/vision_execution.py"] = data[rt / "vision_execution.py"]
     data[at / "vision-decisions/vision_decisions.py"] = data[rt / "vision_decisions.py"]

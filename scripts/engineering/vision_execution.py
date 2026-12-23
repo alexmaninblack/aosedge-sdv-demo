@@ -450,7 +450,7 @@ def feature_context(cfg, project, parent, task, run, ticket, enrollment):
 
 def review_page(slot, dispatch, pages, page):
     """Read only one numbered part of this assignment's immutable evidence."""
-    check(dispatch["role"] in ("reviewer", "qa", "engineer") and 1 <= len(pages) <= 32)
+    check(dispatch["role"] in ("reviewer", "qa", "engineer", "lead") and 1 <= len(pages) <= 32)
     check(type(page) is int and 1 <= page <= len(pages))
     check(read(slot / "inspected.json") == dispatch)
     publish(slot / f"part-{dispatch['run']}-{page}.json", dispatch)
@@ -458,7 +458,7 @@ def review_page(slot, dispatch, pages, page):
 
 
 def verify_review_pages(slot, dispatch, pages):
-    check(dispatch["role"] in ("reviewer", "qa", "engineer") and 1 <= len(pages) <= 32)
+    check(dispatch["role"] in ("reviewer", "qa", "engineer", "lead") and 1 <= len(pages) <= 32)
     for page in range(1, len(pages) + 1):
         check(read(slot / f"part-{dispatch['run']}-{page}.json") == dispatch)
 
@@ -803,6 +803,11 @@ def specialist(ctx, cfg, run, task, project, name, args):
     }
     paged = (
         (
+            role == "lead"
+            and ticket.get("kind") == "project-change"
+            and "pages" in ticket["briefing"]
+        )
+        or (
             ticket.get("kind") == "coverage-return"
             and "pages" in ticket["briefing"]
             and ticket["briefing"].get("mode")

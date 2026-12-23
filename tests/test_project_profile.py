@@ -234,7 +234,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_second_project_from_mcp_to_reviewed_scope(self):
         path = self.root / "tool"
-        write(path / "catalog.json", self.catalog())
+        self.enterContext(patch.object(feature.catalogs, "refresh", return_value=self.catalog()))
         write(path / "binding.json", self.cfg)
         write(self.root / "sdv-coordinator/evidence.json", dict(draft=self.draft))
         self.enterContext(patch.object(feature, "HERE", path))

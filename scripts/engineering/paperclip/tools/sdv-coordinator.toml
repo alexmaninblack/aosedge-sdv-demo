@@ -45,7 +45,7 @@ command = "python3"
 args = ["-I", "-B", "/paperclip/agent-tools/vision-feature/feature.py"]
 enabled_tools = ["feature_progress", "delegate_project_change"]
 env_vars = ["PAPERCLIP_API_KEY", "PAPERCLIP_RUN_ID"]
-tool_timeout_sec = 25
+tool_timeout_sec = 105
 
 [mcp_servers.sdv_feature.tools.feature_progress]
 approval_mode = "approve"

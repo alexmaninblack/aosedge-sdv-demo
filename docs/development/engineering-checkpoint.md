@@ -3,8 +3,8 @@
 
 # Verify engineering sources and the Vision Pilot specification
 
-Phase 1.1 preserves the code and configuration needed to inspect the
-delivery process. Use two new checkouts on the development SSD. Keep the
+Phase 1.2 adds request analysis, recovery and PR comparison to the
+Phase 1.1 delivery sources. Use two new checkouts on the development SSD. Keep the
 original evidence, secrets and active installation separate. This procedure
 runs offline tests after checkout and dependency installation. It never
 starts a server, requests a model, creates an issue or deploys software.
@@ -16,7 +16,7 @@ reference tools are Python 3.12.14 and Node.js 26.0.0. Use a fresh directory
 and full history for each branch. The recovery test checks a source ancestor.
 
 ```sh
-git clone --single-branch --branch codex/sdv-engineering-phase-1-1 \
+git clone --single-branch --branch codex/sdv-engineering-phase-1-2 \
   https://github.com/alexmaninblack/aosedge-sdv-demo.git
 git clone --single-branch --branch codex/vision-specification-1-0 \
   https://github.com/alexmaninblack/vision-pilot-services.git
@@ -27,6 +27,8 @@ python3.12 -m venv .check-env
   --vision vision-pilot-services
 ```
 
+For the earlier checkpoint, select `codex/sdv-engineering-phase-1-1` in
+the first clone command and follow the instructions in that revision.
 Record the two printed commits. To repeat a recorded result, check out
 those commits in detached mode first. The [reference file](../../scripts/engineering/paperclip/reference.json)
 pins the Vision Git tree and canonical profile revision. A different
@@ -35,10 +37,10 @@ A changed tree or dirty checkout fails before the tests start.
 
 The [verification script](../../scripts/engineering/verify_checkpoint.py)
 checks the component paths, the Python module map, the six team entries
-and their tool references. The module map has 71 locations in Phase 1.1
-and 76 with request analysis and technical recovery. It checks all three
-use cases, eight
-requirement contracts, three designs and eight test cases. The source
+and their tool references. Phase 1.2 maps 62 source files to 78 locations,
+including the host and coordinator copies of the catalog transport.
+The verifier checks all three use cases, eight requirement contracts,
+three designs and eight test cases. The source
 suite and the separate seven-check VP-TC-07 replay overlap. Only that
 card has a dedicated receipt in this checkpoint. The verifier checks
 the receipt against the clone revision and removes its scratch space.
@@ -49,6 +51,10 @@ The script checks plugin JavaScript syntax without building the JSX
 view or installing the plugin. A source check does not verify a running
 Paperclip instance, a real model connection, a bench or a release.
 
+For a separate read-only comparison with current GitHub work, follow the
+[request rehearsal](project-profile.md#rehearse-without-paperclip).
+That check requires GitHub access. Open PRs can change its routing results.
+
 ## What belongs where
 
 | Input | Location and use |
@@ -57,7 +63,7 @@ Paperclip instance, a real model connection, a bench or a release.
 | Vision Pilot | [Project Profile](../../scripts/engineering/profiles/vision-pilot.json) and [registration rules](project-profile.md). Product changes still target main. The reference branch holds the specification snapshot. |
 | Product specification | In the Vision clone, open `specification/component-requirements-draft.json`, the design and test cards beside it, and `tools/paperclip-specification`. Draft review status is preserved. |
 | Team | [Role settings](../../scripts/engineering/paperclip/team.json) describe five Codex roles and a process runner. For the coordinator and lead, append the named procedure beginning with its first second-level heading. Resolve environment names and personal connections locally. |
-| Runtime | The [module map](../../scripts/engineering/paperclip/module-map.json) maps installed locations to source paths under `scripts/engineering`. It includes 58 registered Python paths plus 13 host and tool paths. Repeated paths may use one source. |
+| Runtime | The [module map](../../scripts/engineering/paperclip/module-map.json) maps installed locations to source paths under `scripts/engineering`. Repeated locations can share a source file. |
 | Service inputs | [Compose template](../../scripts/engineering/paperclip/compose.yml.template), [offline runner](../../scripts/engineering/paperclip/runner.Dockerfile), [runner configuration](../../scripts/engineering/paperclip/runner.yml) and [model catalog](../../scripts/engineering/paperclip/codex-catalog/README.md). Treat these as installation inputs. Do not start them in a checkout. |
 | Third-party tools | Use the recorded AWS AI-DLC 2.11.5 release, Codex distribution and current provider. Verify the package digests in the reference file and runner recipe. The release archives, images and model credentials are separate inputs. |
 

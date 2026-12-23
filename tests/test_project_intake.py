@@ -10,6 +10,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -27,6 +28,7 @@ with patch.object(sys, "path", [str(ENG), str(Path(__file__).resolve().parent), 
     import project_profile as profiles
     import project_sources as sources
     import project_transfer as transfer
+    import verify_intake as rehearsal
 
 
 DIAGNOSTIC = "Добавь диагностику доступности теневого плана."
@@ -120,8 +122,8 @@ class CoordinatorIntake(unittest.TestCase):
         return routes[route] if route in routes else c.api(route, body)
 
     def call(self, name, **args):
-        (feature.HERE / "catalog.json").write_text(json.dumps(self.catalog))
-        return feature.execute(self.context, name, args)
+        with patch.object(feature.catalogs, "refresh", return_value=self.catalog):
+            return feature.execute(self.context, name, args)
 
     def preview(self, text=None, **extra):
         if text:
@@ -186,15 +188,72 @@ class CoordinatorIntake(unittest.TestCase):
             method="tools/call",
             params=dict(name=feature.STATUS, arguments={"analyzeRequest": True}),
         )
-        output = subprocess.check_output(
-            [sys.executable, "-IB", str(tool / "feature.py")],
-            cwd=self.root,
-            env={"PAPERCLIP_RUN_ID": c.run["id"]},
-            input=(json.dumps(msg) + "\n").encode(),
-            timeout=10,
-        )
+        host, board = self.exchange()
+        tool = feature.HERE
+        stop = threading.Event()
+
+        def poll():
+            while not stop.wait(0.02):
+                feature.catalogs.serve(host, board, c.cfg, self.profile)
+
+        with patch.object(sources, "catalog", return_value=self.catalog) as collect:
+            worker = threading.Thread(target=poll)
+            worker.start()
+            try:
+                output = subprocess.check_output(
+                    [sys.executable, "-IB", str(tool / "feature.py")],
+                    cwd=self.root,
+                    env={"PAPERCLIP_RUN_ID": c.run["id"]},
+                    input=(json.dumps(msg) + "\n").encode(),
+                    timeout=10,
+                )
+            finally:
+                stop.set()
+                worker.join()
+            collect.assert_called_once()
+            self.assertFalse(list(tool.glob("catalog-*")))
         result = json.loads(output)["result"]
         self.assertEqual(json.loads(result["content"][0]["text"]), expected)
+
+    def exchange(self):
+        agent = self.root / "paperclip/agent-tools"
+        agent.mkdir(parents=True)
+        feature.HERE.rename(agent / "vision-feature")
+        (self.root / "sdv-coordinator").rename(agent / "sdv-coordinator")
+        feature.HERE = agent / "vision-feature"
+        host = SimpleNamespace(ROOT=self.root, audit=lambda *args: None)
+        board = SimpleNamespace(
+            user=self.case.cfg["owner"], call=lambda url: self.api(url.removeprefix("/api/"))
+        )
+        return host, board
+
+    def test_refresh_is_bound_to_the_run_and_cannot_reuse_stale_catalogs(self):
+        c = self.case
+        host, board = self.exchange()
+
+        def answer(_):
+            feature.catalogs.serve(host, board, c.cfg, self.profile)
+
+        with (
+            patch.object(feature.catalogs.time, "sleep", answer),
+            patch.object(
+                sources, "catalog", side_effect=[self.catalog, ValueError("unavailable")]
+            ) as build,
+        ):
+
+            def tool():
+                return feature.catalogs.refresh(feature.HERE, c.run, c.msg)
+
+            self.assertEqual(tool(), self.catalog)
+            with self.assertRaisesRegex(ValueError, "refresh failed"):
+                tool()
+            with (
+                patch.dict(c.run, status="succeeded"),
+                self.assertRaisesRegex(ValueError, "refresh failed"),
+            ):
+                tool()
+            self.assertEqual(build.call_count, 2)
+            self.assertFalse(list(feature.HERE.glob("catalog-*")))
 
     def test_maintenance_observes_the_independent_driver_lock(self):
         (self.root / "evidence/coordinator").mkdir(parents=True)
@@ -406,6 +465,61 @@ class CoordinatorIntake(unittest.TestCase):
         )
         text = "Добавь отдельную офлайн-диагностику восстановления после разрыва." + DRAFT
         return text, row, data, files
+
+    def test_rehearsal_checks_large_read_only_comparisons_by_page(self):
+        text, row, data, _ = self.overlap()
+        draft = deepcopy(self.case.draft)
+        contract = next(r for r in draft["requirements"] if r["id"] == "VP-RQ-07")
+        card = next(t for t in draft["testCases"] if t["id"] == contract["testCase"])
+        card["id"] = contract["testCase"] = "VP-TC-07"
+        self.catalog["specification"] = profiles.digest(draft)
+        patches = data["comparisons"]["72"]["patches"]
+        for pages in (5, intake.MAX_PAGES - 1, intake.MAX_PAGES):
+            # The other changed file needs one more page.
+            patches[row["files"][1]] = "a" * (pages * intake.PAGE_CHARS)
+            with self.subTest(pages=pages), patch("builtins.print"):
+                rehearsal.preview(
+                    self.profile, draft, self.catalog, "Separate offline diagnostic", text, 7
+                )
+        self.assertFalse(self.case.rows)
+
+    def test_paged_comparison_requires_every_pinned_part_for_delegation(self):
+        text, row, data, files = self.overlap()
+        row["files"].insert(0, "README.md")
+        files.insert(0, dict(files[0], filename="README.md"))
+        patch_text = "@@ -0,0 +1,1 @@\n+" + "a" * 44915
+        files[-1].update(patch=patch_text, additions=1, deletions=0, status="added")
+        with patch.object(sources, "compare", return_value=files):
+            comparison = sources.comparison(self.profile, row["base"], row)
+        self.assertIsNotNone(comparison)
+        data["comparisons"]["72"] = comparison
+        self.pins["Assessment"]["comparisons"]["72"] = comparison
+        plan = self.preview(text)
+        self.assertNotIn("patches", plan["reviewedReferences"][0])
+        indices = plan["comparisonPages"]
+        self.assertGreater(len(indices), 3)
+
+        def part(i):
+            return self.call(feature.STATUS, analysisId=plan["analysisId"], comparisonPage=i)
+
+        with self.assertRaises(ValueError):
+            part(0)
+        pages = [part(i)["content"] for i in indices[:-1]]
+        with self.assertRaisesRegex(ValueError, "every comparisonPage"):
+            self.send(plan)
+        self.assertEqual(pages[0], part(1)["content"])
+        pages.append(part(indices[-1])["content"])
+        for path, body in comparison["patches"].items():
+            self.assertEqual("".join(p["patch"] for p in pages if p["path"] == path), body)
+        with patch.dict(row, head="b" * 40), self.assertRaises(ValueError):
+            self.send(plan)
+        self.assertFalse(self.case.rows)
+        self.send(plan)
+        brief = self.brief(self.verify())
+        self.assertEqual(brief["pages"], pages)
+        self.assertEqual(
+            brief["coordinatorAnalysis"]["reviewedReferences"], plan["reviewedReferences"]
+        )
 
     def test_reference_comparison_precedes_independent_lead_review(self):
         text, row, data, files = self.overlap()

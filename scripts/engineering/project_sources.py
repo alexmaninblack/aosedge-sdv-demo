@@ -65,8 +65,8 @@ def compare(repo, base, head):
 
 
 def comparison(profile, base, row):
-    """Only complete small text patches from the registered repository enter the review."""
-    if row["base"] != base or not 1 <= len(row["files"]) <= 12:
+    """Only complete text patches from the registered repository enter a review."""
+    if row["base"] != base or not 1 <= len(row["files"]) <= intake.MAX_PAGES:
         return None
     roots = [
         profile["testRoot"],
@@ -74,11 +74,17 @@ def comparison(profile, base, row):
         *profile["sharedRoots"],
         *(str(Path(v["entry"]).parent) for v in profile["components"].values()),
     ]
+    # A root README may accompany a change to a registered source. It is
+    # evidence only and must never grant a new editable directory.
     if not all(
-        re.fullmatch(r"[a-zA-Z0-9_/-]+[.](?:py|md)", p)
-        and any(p.startswith(root + "/") for root in roots)
+        p == "README.md"
+        or (
+            re.fullmatch(r"[a-zA-Z0-9_/-]+[.](?:py|md)", p)
+            and any(p.startswith(root + "/") for root in roots)
+            and "//" not in p
+        )
         for p in row["files"]
-    ):
+    ) or not any(p != "README.md" for p in row["files"]):
         return None
     changes = compare(profile["repository"], base, row["head"])
     if sorted(x["filename"] for x in changes) != sorted(row["files"]):
@@ -97,7 +103,7 @@ def comparison(profile, base, row):
         ):
             return None
         patches[item["filename"]] = patch
-    if sum(map(len, patches.values())) > 24000:
+    if len(patches) != len(row["files"]) or intake.page_count(patches) > intake.MAX_PAGES:
         return None
     return dict(number=row["number"], base=base, head=row["head"], patches=patches)
 

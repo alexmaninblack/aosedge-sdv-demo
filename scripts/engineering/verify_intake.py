@@ -14,6 +14,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_checkpoint as checkpoint  # noqa: E402
 import project_change as change  # noqa: E402
+import project_intake as intake  # noqa: E402
 import project_sources as sources  # noqa: E402
 
 profiles = change.profiles
@@ -23,11 +24,17 @@ TRAJECTORY = (
     "траектории, даже когда само сообщение Assessment считается доступным."
 )
 PLAN = "Add a diagnostic that reports whether the shadow plan is available."
+DRAFT_CASES = {"Explicit offline draft", "Separate offline diagnostic", "AutoSpeed counts"}
 EXAMPLES = (
     ("Camera pair", "Reject a camera pair with missing timestamps.", 1),
     ("JPEG decoding", "Исправь обработку повреждённого JPEG.", 2),
     ("Input tensor", "Fix input tensor preparation for empty images.", 2),
     ("Model output", "Improve model output validation.", 2),
+    (
+        "AutoSpeed counts",
+        "Add a standalone offline diagnostic for AutoSpeed counts by class. Open a draft PR.",
+        2,
+    ),
     ("Capture context", "Reject context from a different capture.", 3),
     ("Trajectory availability", TRAJECTORY, 4),
     ("Lead vehicle", "Add a lead vehicle validity indicator.", 4),
@@ -103,9 +110,7 @@ def preview(profile, draft, catalog, label, request, expected):
         existing = {p.casefold() for p in data["existing"]}
         blocked = conflicts or any(p.casefold() in existing for p in result["proposedFiles"])
         expected_route = (
-            "native-then-delegated"
-            if label in ("Explicit offline draft", "Separate offline diagnostic")
-            else "requirements-analysis"
+            "native-then-delegated" if label in DRAFT_CASES else "requirements-analysis"
         )
         related = conflicts
         if not blocked and expected_route == "native-then-delegated":
@@ -116,10 +121,9 @@ def preview(profile, draft, catalog, label, request, expected):
             ]
             if related:
                 available = data.get("comparisons", {})
-                blocked = (
-                    any(str(n) not in available for n in related)
-                    or sum(len(v) for n in related for v in available[str(n)]["patches"].values())
-                    > 24000
+                blocked = any(str(n) not in available for n in related) or (
+                    sum(intake.page_count(available[str(n)]["patches"]) for n in related)
+                    > intake.MAX_PAGES
                 )
                 if not blocked:
                     require(

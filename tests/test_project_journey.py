@@ -391,7 +391,7 @@ class ProjectJourney(unittest.TestCase):
     def heartbeat(self):
         write(self.host.HERE / "log/status.json", dict(time=self.now(), state="ready"))
 
-    def intake(self, faults=False):
+    def intake(self, faults=False, *, paged=False):
         self.faults = faults
         self.files = self.fx.files["Assessment"]
         self.pins = self.fx.pins["Assessment"]
@@ -408,6 +408,9 @@ class ProjectJourney(unittest.TestCase):
             existing=list(self.files), files={k: digest(v.encode()) for k, v in self.files.items()}
         )
         text, row, _, _ = self.fx.overlap()
+        if paged:
+            packet = self.pins["comparisons"][str(row["number"])]
+            packet["patches"][row["files"][-1]] += "\n+test" * 9500
         self.fx.args.update(
             outcome="Report the position of the first AVAILABLE after the gap.",
             acceptance="Count from the gap. A truncated recording means unconfirmed recovery.",
@@ -418,6 +421,12 @@ class ProjectJourney(unittest.TestCase):
             "после разрыва. Покажи позицию первого AVAILABLE и проверь всю запись.",
         )
         plan = self.fx.preview(self.original)
+        if paged:
+            self.assertGreater(len(plan["comparisonPages"]), 4)
+            for number in plan["comparisonPages"]:
+                self.fx.call(
+                    intake.feature.STATUS, comparisonPage=number, analysisId=plan["analysisId"]
+                )
         self.assertEqual(plan["trace"]["requirements"], ["VP-RQ-07"])
         self.assertEqual(plan["trace"]["useCases"], ["VP-UC-03"])
         self.assertEqual(plan["trace"]["design"], ["assessment-recovery"])
@@ -588,6 +597,13 @@ class ProjectJourney(unittest.TestCase):
                 )
 
             brief = tool(ec.READ)
+            if role == "lead" and brief.get("pages"):
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    tool(
+                        ec.FINISH,
+                        decision="pass",
+                        reason="PR #72 changes validation independently.",
+                    )
             if role in ("qa", "reviewer", "engineer"):
                 pages = "\n".join(ticket["briefing"]["pages"])
                 self.assertIn("common/vision_common/temporal.py", pages)
@@ -858,6 +874,14 @@ class ProjectJourney(unittest.TestCase):
 
     def test_timeout_after_confirmed_remote_writes(self):
         self.finish(False, timeout=True)
+
+    def test_large_reference_requires_separate_coordinator_and_lead_page_reads(self):
+        self.intake(paged=True)
+        self.assertEqual(self.tick(), "project_review")
+        self.assertGreater(len(read(self.folder / "briefing.json")["pages"]), 4)
+        self.agents()
+        self.assertEqual(self.tick(), "native_transfer")
+        self.assertEqual(len(self.c.rows), 2)
 
     def test_from_original_message_to_returned_draft(self):
         self.finish(False)

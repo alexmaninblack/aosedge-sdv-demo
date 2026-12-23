@@ -7,8 +7,9 @@
 component owns a request, where its inputs live and which trusted tools can
 handle it. The [Vision Pilot definition](../../scripts/engineering/profiles/vision-pilot.json)
 is the first reference. On 17 December 2026 the local Paperclip host and
-both MCP tools registered revision `7c7a1afe4b`. This is a digest of the
-profile contents. Keep the software revision and the tested product commit
+both MCP tools registered revision `7c7a1afe4b`. Phase 1.2 uses
+`e67fe903ca`. The [reference file](../../scripts/engineering/paperclip/reference.json)
+pins the full profile digest. Keep the software revision and the tested product commit
 separate. A new installation requires its own identity checks.
 
 ## What to use
@@ -128,13 +129,20 @@ The tool accepts the current owner's unedited message through
 identifier to the message, profile, specification, source and open work.
 The coordinator supplies an English brief and the identifier. The tool
 recomputes the decision. The host checks it again with fresh Git data.
-A changed input invalidates the preview. Refresh the registered catalog
-before retrying a stale analysis. A repeat of the same handoff reuses
+A changed input invalidates the preview. Repeat the analysis on the same
+message to refresh the catalog. A repeat of the same handoff reuses
 the existing task. The ID never authorizes a signature or publication.
 
 ### Compare open work before delegation
 
-The source reader collects small text diffs from the registered GitHub
+The coordinator requests a fresh catalog for each change preview and
+again before delegation. The host checks the active run, registered
+coordinator, original unedited owner comment and project. Only the host
+reads GitHub. Each request uses a unique identifier and an atomic reply.
+A failed request cannot fall back to a snapshot saved during installation.
+Chat status checks and comparison page reads do not refresh GitHub.
+
+The source reader collects complete text diffs from the registered GitHub
 repository using the exact base and head commits. It checks paths, changed
 line counts and completeness. The coordinator receives the relevant
 comparison in its existing preview. The lead receives the same evidence in
@@ -151,10 +159,14 @@ before starting native analysis. A changed head invalidates the comparison.
 
 A write overlapping any open PR or an addition over an existing file
 still blocks delegation. Missing, stale, renamed, binary, incomplete or
-oversized evidence cannot clear a reference overlap. Each comparison
-accepts up to 12 files and the combined review permits at most 24,000
-patch characters. Refresh the catalog after the PR set changes. Resuming
-an eligible request uses the original comment ID in the existing chat.
+oversized evidence cannot clear a reference overlap. A root README may
+accompany the inspected module. It stays read-only. Over 9,000 characters,
+each file is split into pages of at most 9,000 characters. Up to 32 pages
+can be reviewed together. Each page identifies the PR, commit, file and
+character offset. The coordinator reads every part with feature_progress.
+The lead independently reads the same parts with inspect_assignment.
+Missing pages block a pass. A changed comparison invalidates the receipts.
+Resuming an eligible request uses the original comment ID in the existing chat.
 No second owner message, signature or permission is inferred.
 
 ### Preserve intent through delegated design
@@ -182,8 +194,9 @@ delegated requirements. The product agent issues a complete English
 revision with the original IDs. The architect aligns the design and test
 matrix. A separate reviewer checks both replacements against the original
 intent and the returned findings. The workflow retains every rejection.
-Unresolved authority conflicts stop immediately. Two unsuccessful rounds
-stop the revision. No agent can approve a native gate or sign for an owner.
+Unresolved authority conflicts stop immediately. A repeated finding stops
+the loop. The initial review and up to three distinct revisions share a
+four-evaluation limit. No agent can approve a native gate or sign for an owner.
 
 The reviewed revision appears in Delegated design. Its requirements and
 test matrix travel together to the Coordinator and Engineering. The first
@@ -212,7 +225,11 @@ python3.12 -IB scripts/engineering/verify_intake.py --vision ../vision-pilot-ser
 The [rehearsal](../../scripts/engineering/verify_intake.py) reads GitHub
 main, open PR metadata and selected patches, checks the local specification and creates
 a temporary workspace projection. The default cases cover both components
-and all eight requirements. The single request option previews one route.
+and all eight requirements. The AutoSpeed example checks the difference
+between a shared reference and a competing edit. When PR 18 owns the proposed
+files, expect `reconcile` and no new assignment. For a read-only overlap,
+the rehearsal applies the 32-page limit across all comparisons.
+The single request option previews one route.
 No owner text is sent to GitHub. Results describe the observed snapshot.
 A file overlap means compare, even if an existing PR has a different goal.
 The [host tests](../../tests/test_project_intake.py) use simulated Paperclip
