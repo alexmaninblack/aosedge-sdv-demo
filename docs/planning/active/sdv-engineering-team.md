@@ -4,9 +4,9 @@
 # SDV Lab engineering team and rollout plan
 
 - Status: Accepted direction. Phase 1 is in progress.
-- Version: 1.3
+- Version: 1.4
 - Prepared: 2026-12-17
-- Updated: 2026-12-18
+- Updated: 2026-12-20
 - Owner: SDV Engineering Coordinator
 - First reference project: Vision Pilot
 
@@ -291,12 +291,25 @@ source evidence separate from approval to activate a service.
 | Step | Exit evidence | Current scope |
 | --- | --- | --- |
 | 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
-| 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Local rehearsal and handoff tests](../../development/project-profile.md#phase-12-request-analysis). Live coordinator confirmation pending |
+| 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Offline workflow rehearsal](../../development/engineering-rehearsal.md) passed. Uninterrupted live confirmation pending |
 | 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | Planned |
 | 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | Planned |
 | 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
 | 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
 | 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
+
+SDV-172 reached a draft after repairs before DCO. The local rehearsal
+covers the [intake rules](../../development/project-profile.md#phase-12-request-analysis),
+handoff, review, DCO, publication and return. A simulated remote write
+exposed a timeout that prevented reconciliation. The local fix checks
+the remote state once without repeating the write. Activation and live
+confirmation remain separate.
+
+SDV-181 exposed a missing source at the independent design review.
+The [source recovery rehearsal](../../development/engineering-rehearsal.md#reproduce-an-incomplete-design-review)
+now verifies the complete handoff, two returned revisions and a single
+owner decision request. Treat the live continuation as recovery evidence.
+A clean run is still required for uninterrupted qualification.
 
 For 1.2, observe a direct owner request in the coordinator chat without
 file paths, requirement numbers or routing phrases. Verify the actual

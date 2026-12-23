@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-FileCopyrightText: 2026 EPAM Systems, Inc.
 # SPDX-License-Identifier: MIT
 """Install the project handoff extension on the registered idle Vision delivery host."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -31,6 +33,21 @@ def ready(status):
     """A healthy worker may already have resumed a waiting assignment at startup."""
     count = status.get("active")
     return status.get("state") == "ready" and type(count) is int and count >= 0
+
+
+def idle_transfer(root):
+    """Reserve the driver's existing lock while changing the local installation."""
+    path = root / "evidence/coordinator/native-transfer.lock"
+    check(path.resolve() == path)
+    stream = path.open("a")
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        stream.close()
+        raise ValueError(
+            "An isolated project handoff is active. Keep the worker running."
+        ) from error
+    return stream
 
 
 def put(path, data):
@@ -186,6 +203,9 @@ def retired_routes(root, manifest):
 def configure(root, evidence, project_name):
     """Update only scoped tools and revision-checked instructions. Keep a rollback copy."""
     os.umask(0o077)
+    # A reserved, isolated handoff is excluded from the polling worker's active count.
+    with idle_transfer(root):
+        pass
     # Resolve the incoming package before importing the outgoing worker.
     sys.path.insert(0, str(HERE))
     import project_profile as profiles
@@ -324,6 +344,11 @@ def configure(root, evidence, project_name):
         host.write(evidence / (role + ".json"), item)
     print(control("stop"), flush=True)
     try:
+        guard = idle_transfer(root)
+    except BaseException:
+        print(control("start"), flush=True)
+        raise
+    try:
         for path, content in data.items():
             check((path.read_bytes() if path.exists() else None) == original[path])
             put(path, content)
@@ -334,6 +359,7 @@ def configure(root, evidence, project_name):
         for role, (item, body) in instructions.items():
             if item["content"] != body:
                 entry(role, item["revision"]["id"], body)
+        guard.close()
         status = json.loads(control("start"))
         check(ready(status))
         host.write(
@@ -361,6 +387,7 @@ def configure(root, evidence, project_name):
                 if current["content"] == body and body != item["content"]:
                     entry(role, current["revision"]["id"], item["content"])
         finally:
+            guard.close()
             print(control("start"))
         raise
 

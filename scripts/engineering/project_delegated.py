@@ -492,6 +492,8 @@ def unsigned(host, board, cfg, project, task, folder, rows, seal, parent, refres
                     else "Independently review the entire patch and fresh QA evidence."
                 ),
             )
+        if (parent / "delegated.json").exists():
+            feedback.review_sources(brief, bound, folder)
         child, slot, key = dispatch.assign(
             host, board, cfg, task, role, root, brief, rows, correction=True
         )

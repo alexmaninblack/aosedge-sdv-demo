@@ -219,7 +219,8 @@ class Run:
             verified_documents(self, record)
             from project_transfer import authority
 
-            selected = authority(self)
+            selected = authority(self, legacy="readOnlySources" not in record)
+            check(record.get("readOnlySources") == bound["scope"].get("readOnlySources"))
             check(selected == {k: bound["scope"][k] for k in selected})
             return prepare(self, record, bound)
         check(not any(self.run.glob("continuation*/start.json")), "Lost reserved handoff")

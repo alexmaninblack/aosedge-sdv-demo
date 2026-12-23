@@ -22,7 +22,7 @@ import vision_workflow as workflow
 from vision_execution import check, digest, read
 
 
-def proposal(pins, text, request):
+def proposal(pins, text, request, *, legacy=False):
     """Select exactly three reviewed, absent files under the registered component."""
     handoff.admission(text, request)
     trace = request["related"]
@@ -38,7 +38,7 @@ def proposal(pins, text, request):
     if not change.intake.automated(request):
         check(all(name in request["brief"]["acceptance"] for name in paths))
     module, test, doc = paths
-    return dict(
+    selected = dict(
         component=component,
         base=pins["main"],
         operation="add-module",
@@ -56,6 +56,43 @@ def proposal(pins, text, request):
             if p in pins["files"]
         ],
     )
+    if change.intake.automated(request) and not legacy:
+        # Use the same reviewed module and component dependencies at every handoff.
+        spec = change.profiles.component(profile, component)
+        (topic,) = change.intake.topics(profile, text)
+        focus = Path(spec["entry"]).with_name(profile["intake"][topic]["module"] + ".py")
+        runtime = str(focus.with_name("runtime.py"))
+        required = [
+            str(focus),
+            *spec["references"],
+            spec["entry"],
+            "common/vision_common/protocol.py",
+            profile["testRoot"] + "/fixtures.py",
+            *selected["references"],
+        ]
+        if runtime in pins["files"]:
+            required.append(runtime)
+        selected["references"] = list(dict.fromkeys(required))
+        check(all(p in pins["files"] for p in required), "Incomplete project reference set")
+        check(not set(required).intersection(paths), "Read-only source overlaps proposed files")
+    return selected
+
+
+def references(run, selected):
+    """Bind the complete read-only packet to the checked Git snapshot before any role runs."""
+    data = {}
+    for path in selected["references"]:
+        change.profiles.path(path)
+        check(path in run.files and path in run.pins["files"], "Missing project reference")
+        check(
+            digest(run.files[path].encode()) == run.pins["files"][path], "Changed project reference"
+        )
+        data[path] = run.files[path]
+    check(
+        sum(len(feedback.page_text(k + "\n" + v)) for k, v in data.items()) <= 28,
+        "Project references leave no room for technical rework",
+    )
+    return data
 
 
 def verify_native(scope):
@@ -163,7 +200,7 @@ def publish(run, key, title, body):
     return read(path / "document.json")
 
 
-def authority(run):
+def authority(run, *, legacy=False):
     """Keep the original delivery request and analysis assignment independently verifiable."""
     owner = run.board.call(run.chat + "/comments/" + run.original["id"])
     check(
@@ -190,7 +227,7 @@ def authority(run):
     check(len({run.cfg[k] for k in ("agent", "lead", "engineer", "qa", "reviewer")}) == 5)
     if not change.intake.automated(run.request):
         check(run.request["brief"]["replyLanguage"] == "English")
-    return proposal(run.pins, run.text, run.request)
+    return proposal(run.pins, run.text, run.request, legacy=legacy)
 
 
 def coordinator(run, task, selected, report, design, review, previous):
@@ -214,9 +251,9 @@ def coordinator(run, task, selected, report, design, review, previous):
         lead=run.lead["reason"],
         previous=previous,
         openWork=run.pins["openWork"],
-        references={
-            k: run.files[k] for k in ("common/vision_common/protocol.py", "tests/fixtures.py")
-        },
+        references=references(run, selected)
+        if change.intake.automated(run.request)
+        else {k: run.files[k] for k in ("common/vision_common/protocol.py", "tests/fixtures.py")},
         mission="Assess only the technical readiness of the separate offline addition, using the "
         "registered scope, actual validator, trace and review. Address each advisory finding. "
         "The original request is available in your chat at requestReference. Check any disputed "
@@ -246,8 +283,8 @@ def returned_design(reviews, proof, decision):
     )
 
 
-def design_inputs(run, task, selected, requirement, review):
-    """Preserve the exact inputs to a design that predates owner-source attribution."""
+def design_inputs(run, task, selected, requirement, review, *, legacy=False):
+    """Use a shared source packet. Reconstruct older inputs only to verify saved receipts."""
     return dict(
         assignment=task["description"],
         scope=selected,
@@ -257,7 +294,9 @@ def design_inputs(run, task, selected, requirement, review):
         lead=run.lead["reason"],
         openWork=run.pins["openWork"],
         earlier=[],
-        source={
+        source=references(run, selected)
+        if not legacy and change.intake.automated(run.request)
+        else {
             k: run.files[k]
             for k in ("common/vision_common/protocol.py", "tests/fixtures.py", run.pins["entry"])
         },
@@ -288,8 +327,54 @@ def with_source(evidence, message, original, delegated):
     )
 
 
+def attest_source_return(run, task, selected, park):
+    """Reconstruct a completed, unsigned review that used the earlier partial source set."""
+    root = run.native
+    check("clarification" in park and not any(root.glob("assessment-*")))
+    check({d.name for d in root.glob("refinement-*")} == {"refinement-0"})
+    for home in (root, root / "refinement-0"):
+        directory = home / "roles"
+        check(directory.resolve() == directory and len(list(directory.iterdir())) == 6)
+    old = proposal(run.pins, run.request["text"], run.request, legacy=True)
+    check(dict(old, references=selected["references"]) == selected)
+    packet = references(run, selected)
+    check(set(old["references"]) < set(packet), "No additional verified references")
+    check(
+        not any((root / k).exists() for k in ("transfer.json", "reservation.json", "binding.json"))
+    )
+    import project_questions
+
+    decision = project_questions.decide(run, task, old, park, park["clarification"], verify=True)
+    history = with_source(
+        design_inputs(run, task, old, decision["requirement"], decision, legacy=True),
+        run.request["message"],
+        run.request["text"],
+        True,
+    )
+    check(set(history["source"]) < set(packet))
+    first, proof = roles.design(run, history, verify=True, first_return=True)
+    last, proof = roles.revise(run, history, first, proof, verify=True)
+    check(
+        not {r["session"] for r in proof.values()}.intersection(
+            r["session"] for r in decision["proof"]
+        )
+    )
+    added = sorted(set(packet) - set(history["source"]))
+    check(
+        any(Path(name).name in last["review"] for name in added),
+        "No missing reference identified by the reviewer",
+    )
+    receipt = dict(
+        returned_design([first["review"], last["review"]], proof, decision),
+        addedReferences={name: run.pins["files"][name] for name in added},
+        packet=change.fingerprint(packet),
+    )
+    return receipt, decision, last, proof
+
+
 def technical(run, task, selected, park, review):
     returned = getattr(run, "design_return", None)
+    correction = None
     folder = run.scope / "inception" / workflow.STAGE
     inputs = run.ws / "inputs" / task["identifier"].lower()
     check((inputs / "coordinator.md").read_text() == task["description"])
@@ -297,12 +382,21 @@ def technical(run, task, selected, park, review):
     if "clarification" in park:
         import project_questions
 
-        review = project_questions.decide(run, task, selected, park, review, verify=bool(returned))
-        if returned:
+        if returned and "addedReferences" in returned:
+            receipt, review, last, proof = attest_source_return(run, task, selected, park)
+            check(receipt == returned)
+            correction = last, proof
+        elif returned:
+            old = proposal(run.pins, run.text, run.request, legacy=True)
+            review = project_questions.decide(run, task, old, park, review, verify=True)
             earlier, receipts = roles.design(
-                run, design_inputs(run, task, selected, review["requirement"], review), verify=True
+                run,
+                design_inputs(run, task, old, review["requirement"], review, legacy=True),
+                verify=True,
             )
             check(returned == returned_design(earlier, receipts, review))
+        else:
+            review = project_questions.decide(run, task, selected, park, review)
         handoff.parked(run.scope, park)
         requirement = review["requirement"]
         title = "Technical clarification and delegated requirements"
@@ -336,9 +430,16 @@ def technical(run, task, selected, park, review):
     revision = getattr(run, "refinement", None)
     revised = None
     for _ in range(2):
-        if revision:
+        if correction:
+            design, proof = roles.revise(run, evidence, *correction)
+            correction = None
+        elif revision:
             check(returned and "clarification" in park)
-            prior, receipts = roles.design(run, evidence, verify=True, correct=True)
+            original = dict(
+                evidence, **design_inputs(run, task, old, requirement, review, legacy=True)
+            )
+            original["earlier"] = [returned]
+            prior, receipts = roles.design(run, original, verify=True, correct=True)
             check(change.fingerprint(receipts) == revision)
             design, proof = roles.revise(run, evidence, prior, receipts)
             revision = None
@@ -389,6 +490,10 @@ def technical(run, task, selected, park, review):
     )
     doc = publish(run, "delegated-design", "Delegated engineering decisions and design", note)
     routing = dict(design=proof, coordinator=verdict, requirement=report, document=doc)
+    if change.intake.automated(run.request):
+        routing["readOnlySources"] = {
+            name: run.pins["files"][name] for name in selected["references"]
+        }
     if returned:
         routing["priorDesign"] = returned
     if "clarification" in park:
@@ -471,6 +576,8 @@ def registration(run, task, selected, design, routing):
         ],
     )
     original = change.origin(run.original)
+    if "readOnlySources" in routing:
+        scope["readOnlySources"] = routing["readOnlySources"]
     note = (
         "## Offline addition\n\n"
         + original
@@ -636,6 +743,13 @@ def deliver(run):
     """Move from a verified pause to the standard unsigned review and owner DCO boundary."""
     task = run.board.call(run.ipath)
     selected = authority(run)
+    if change.intake.automated(run.request):
+        packet = references(run, selected)
+        inspection = read(run.folder / "briefing.json")["inspectionSources"]
+        check(
+            inspection and all(packet.get(k) == v for k, v in inspection.items()),
+            "Missing reviewed source",
+        )
     parked, review = pause(run)
     if "clarification" in parked:
         import project_recovery

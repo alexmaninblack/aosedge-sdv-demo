@@ -77,6 +77,9 @@ class CoordinatorIntake(unittest.TestCase):
                 str(entry.with_name(stem + ".py")): "def check():\n    return True\n"
                 for stem in ("__main__", "core", "runtime", "preprocessing", "pipeline")
             }
+            files.update({name: "# Registered source\n" for name in spec["references"]})
+            files["tests/fixtures.py"] = "# Offline fixtures\n"
+            files["common/vision_common/protocol.py"] = "# Input validation\n"
             pins = dict(
                 profile=profiles.identity(case.profile),
                 main="a" * 40,
@@ -192,6 +195,14 @@ class CoordinatorIntake(unittest.TestCase):
         )
         result = json.loads(output)["result"]
         self.assertEqual(json.loads(result["content"][0]["text"]), expected)
+
+    def test_maintenance_observes_the_independent_driver_lock(self):
+        (self.root / "evidence/coordinator").mkdir(parents=True)
+        with installer.idle_transfer(self.root):
+            with self.assertRaisesRegex(ValueError, "isolated project handoff"):
+                installer.idle_transfer(self.root)
+        with installer.idle_transfer(self.root) as free:
+            self.assertFalse(free.closed)
 
     def test_analysis_only_stays_within_scope(self):
         res = self.preview()
@@ -415,6 +426,24 @@ class CoordinatorIntake(unittest.TestCase):
         self.assertEqual(proposal["files"], plan["proposedFiles"])
         self.assertNotIn("dco", proposal)
         self.assertEqual(len(self.case.rows), 1)
+
+    def test_review_packet_keeps_component_sources_separate_from_writes(self):
+        text, _, _, _ = self.overlap()
+        self.send(self.preview(text))
+        request = self.verify()
+        pins, files = self.pins["Assessment"], self.files["Assessment"]
+        selected = transfer.proposal(pins, text, request)
+        direct = self.brief(request)["inspectionSources"]
+        required = set(self.profile["components"]["Assessment"]["references"]) | set(direct)
+        self.assertTrue(required.issubset(selected["references"]))
+        self.assertTrue(required.isdisjoint(selected["files"]))
+        missing = "common/vision_common/temporal.py"
+        del pins["files"][missing]
+        with self.assertRaisesRegex(ValueError, "Incomplete project reference"):
+            transfer.proposal(pins, text, request)
+        pins["files"][missing] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Changed project reference"):
+            transfer.references(SimpleNamespace(pins=pins, files=files), selected)
 
     def test_reference_review_cannot_grant_an_edit_or_missing_pr(self):
         text, row, data, files = self.overlap()

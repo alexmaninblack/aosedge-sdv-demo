@@ -42,14 +42,20 @@ def notice(host, board, cfg, task, folder, event, details):
     ticket = str(uuid5(UUID(task["id"]), "technical-routing-" + event))
     dest = folder / ("chat-" + ticket + ".json")
     label = task["identifier"]
+    request = folder / "request.json"
+    language = (
+        read(request)["brief"].get("replyLanguage", "English") if request.is_file() else "English"
+    )
+    check(language in ("English", "Russian"))
     body = (
         f"Vision delivery automation · [{label}](/SDV/issues/{label})\n\n"
         + details
-        + "\n\nCoordinator, acknowledge this status in English in this chat. Keep the task link. "
+        + f"\n\nCoordinator, acknowledge this status in {language} in this chat. Keep the task link. "
         "Status only. Do not start work, answer a gate or request a routine approval."
     )
+    previous = body.replace("this status in Russian", "this status in English")
     if dest.exists():
-        check(read(dest)["body"] == change.fingerprint(body))
+        check(read(dest)["body"] in {change.fingerprint(body), change.fingerprint(previous)})
         return True
     comments = board.call(path + "/comments")
     found = [m for m in comments if m.get("clientRequestId") == ticket]
@@ -61,11 +67,13 @@ def notice(host, board, cfg, task, folder, event, details):
         (msg,) = found
     check(
         msg["authorUserId"] == board.user
-        and msg["body"] == body
+        and msg["body"] in (body, previous)
         and not msg.get("deletedAt")
         and msg["issueId"] == cfg["chat"]
     )
-    finish.save(host, dest, dict(comment=msg["id"], ticket=ticket, body=change.fingerprint(body)))
+    finish.save(
+        host, dest, dict(comment=msg["id"], ticket=ticket, body=change.fingerprint(msg["body"]))
+    )
     return True
 
 
@@ -82,6 +90,44 @@ def pending(host, board, cfg, task, folder):
 
 def queue(host, folder, event, text):
     finish.save(host, folder / ("route-notice-" + event + ".json"), dict(id=event, details=text))
+
+
+def block_handoff(host, board, cfg, task, folder):
+    """Keep a terminal driver hold distinct from an assignment to the project agent."""
+    path = ISSUES + folder.name
+    latest = board.call(path)
+    check(task["id"] == folder.name and board.user == cfg["owner"])
+    check(latest["projectId"] == cfg["project"] and latest["companyId"] == cfg["company"])
+    check(latest["assigneeAgentId"] == cfg["lead"] and latest["originIssueId"] == cfg["chat"])
+    check(
+        latest["createdByAgentId"] == cfg["agent"] and latest["description"] == task["description"]
+    )
+    check((folder / "hold.json").is_file() and not (folder / "delegated.json").exists())
+    if latest["status"] != task["status"] or any(
+        latest.get(k)
+        for k in ("activeRecoveryAction", "checkoutRunId", "executionRunId", "blockedBy")
+    ):
+        return
+    if latest["status"] == "in_review":
+        check((folder / "native-intake/recovery/verified.json").is_file())
+        workflow.monitored_parent(host, board, latest, folder)
+    elif latest["status"] != "backlog":
+        return
+    check(not board.call(path + "/interactions"))
+    # A comment or an agent-owned unblock descriptor starts a new agent run.
+    # There is no agent operation that can safely replay an uncertain driver.
+    action = (
+        "Delivery paused before engineering. Inspect the saved AI-DLC review and driver receipts. "
+        "Verify the original handoff before resuming. No sign-off is requested."
+    )
+    host.vd.journal(
+        folder, "handoff-stop-" + change.fingerprint(read(folder / "hold.json"))[:16], "started"
+    )
+    board.call(
+        path, "PATCH", dict(status="blocked", unblockDescriptor=dict(owner="board", action=action))
+    )
+    check(board.call(path)["status"] == "blocked", "Delivery hold not reflected on the task")
+    host.audit(task["identifier"], "blocked")
 
 
 def stopped(pid):
@@ -114,7 +160,7 @@ def eligibility(task, cfg, action):
 
 
 def review_stop(run, task, selected, park):
-    """Only reopen a fully returned legacy design missing the original user evidence."""
+    """Verify complete returned designs. Never replay a partial or accepted revision."""
     root = run.native
     transfer.handoff.parked(run.scope, park)
     check("clarification" in park and not any(root.glob("assessment-*")))
@@ -122,11 +168,17 @@ def review_stop(run, task, selected, park):
         not any((root / k).exists() for k in ("binding.json", "transfer.json", "reservation.json"))
     )
     check({d.name for d in (root / "documents").iterdir()} == {"requirements-analysis"})
+    if (root / "refinement-0").is_dir():
+        check(not (run.folder / "native-intake/recovery").exists())
+        return transfer.attest_source_return(run, task, selected, park)[0]
     check(not any(root.glob("refinement-*")))
+    selected = transfer.proposal(run.pins, run.request["text"], run.request, legacy=True)
     cycles = 2 if (run.folder / "native-intake/recovery/verified.json").exists() else 1
     check(len(list((root / "roles").iterdir())) == cycles * 2 * len(transfer.roles.ROLES))
     decision = questions.decide(run, task, selected, park, park["clarification"], verify=True)
-    evidence = transfer.design_inputs(run, task, selected, decision["requirement"], decision)
+    evidence = transfer.design_inputs(
+        run, task, selected, decision["requirement"], decision, legacy=True
+    )
     reviews, proof = transfer.roles.design(run, evidence, verify=True)
     check(
         not {r["session"] for r in proof.values()}.intersection(
@@ -213,6 +265,16 @@ def verify(host, board, cfg, task, folder):
             lead=lead,
         )
         extra["designReturn"] = review_stop(run, task, selection, proof)
+        document = board.call(ISSUES + uid + "/documents/requirements-analysis")
+        check(
+            read(base / "documents/requirements-analysis/document.json")
+            == dict(
+                document=document["id"],
+                revision=document["latestRevisionId"],
+                digest=transfer.digest(document["body"].strip().encode()),
+            ),
+            "Published requirements changed during the hold",
+        )
         prior = directory / "recovery"
         if (prior / "verified.json").exists():
             launched = read(prior / "process.json")
@@ -227,8 +289,11 @@ def verify(host, board, cfg, task, folder):
             check(read(prior / "previous-hold.json") == pin["previous"])
             check(task["status"] == "in_review" and not action)
             decision = read(base / "clarification/decision.json")
+            old = transfer.proposal(pins, request["text"], request, legacy=True)
             evidence = transfer.with_source(
-                transfer.design_inputs(run, task, selection, decision["requirement"], decision),
+                transfer.design_inputs(
+                    run, task, old, decision["requirement"], decision, legacy=True
+                ),
                 request["message"],
                 request["text"],
                 True,

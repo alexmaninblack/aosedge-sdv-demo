@@ -271,6 +271,7 @@ class Clarification(unittest.TestCase):
             recovery.eligibility(dict(task, executionRunId="live"), cfg, action)
 
     def test_lost_chat_receipt_and_busy_chat(self):
+        write(self.folder / "request.json", dict(brief=dict(replyLanguage="Russian")))
         chat = dict(
             companyId="c",
             conversationAgentId="agent",
@@ -298,7 +299,10 @@ class Clarification(unittest.TestCase):
         self.assertFalse(send())
         chat["executionRunId"] = None
         self.assertTrue(send())
+        self.assertIn("in Russian in this chat", comments[0]["body"])
         next(self.folder.glob("chat-*.json")).unlink()
+        comments[0]["body"] = comments[0]["body"].replace("in Russian", "in English")
+        self.assertTrue(send())
         self.assertTrue(send())
         self.assertEqual(len(comments), 1)
         chat["conversationUserId"] = "other"

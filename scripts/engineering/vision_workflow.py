@@ -478,7 +478,9 @@ def tick(host, board):
                     "Delivery paused during the native handoff. Inspect the saved question, agent reviews "
                     "and worker receipts before resuming the original request. No owner decision was recorded.",
                 )
-            if task["status"] == "backlog" and not deferring:
+                if not deferring:
+                    project_recovery.block_handoff(host, board, cfg, task, folder)
+            elif task["status"] == "backlog" and not deferring:
                 host.transition(
                     board,
                     task,

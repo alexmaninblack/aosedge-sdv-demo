@@ -142,6 +142,8 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
             file = folder / name
             check(file.is_file() and file.resolve() == file)
         check(json.loads((folder / "binding.json").read_bytes()) == binding)
+        launch = json.loads((folder / "launch.json").read_bytes())
+        check(launch["state"] == "started" and launch.get("step", "launch") == "launch")
     else:
         run.save(folder / "binding.json", binding)
     if not verify and not (folder / "events.jsonl").exists():
@@ -165,8 +167,9 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
     return body, receipt
 
 
-def design(run, evidence, *, verify=False, correct=False):
-    """Allow one bounded revision. In verification mode attest two prior returns only."""
+def design(run, evidence, *, verify=False, correct=False, first_return=False):
+    """Reconstruct either the old two-pass route or a return to the technical authors."""
+    check(not first_return or verify)
     prior, proof = {}, {}
     for attempt in range(2):
         result = {}
@@ -181,6 +184,8 @@ def design(run, evidence, *, verify=False, correct=False):
         check(verdict in {"PASS", "RETURN"})
         if verify:
             check(verdict == "RETURN", "A completed decision cannot be retried")
+            if first_return:
+                return result, proof
         elif verdict == "PASS":
             return result, proof
         elif correct:
@@ -192,13 +197,14 @@ def design(run, evidence, *, verify=False, correct=False):
     raise ValueError("Unresolved technical findings after rework")
 
 
-def revise(run, evidence, returned, receipts):
+def revise(run, evidence, returned, receipts, *, verify=False):
     """Route a design return to the authors of the delegated requirements and design."""
     check(returned["review"].splitlines()[0].strip("* ").upper() == "RETURN")
     check(evidence["originalRequest"]["messageId"] and evidence["originalRequest"]["text"])
     home = run.native / ("refinement-" + str(len(evidence["earlier"])))
-    home.mkdir(mode=0o700, exist_ok=False)
-    check(home.resolve() == home)
+    if not verify:
+        home.mkdir(mode=0o700, exist_ok=False)
+    check(home.is_dir() and home.resolve() == home)
     proxy = SimpleNamespace(native=home, ws=run.ws, save=run.save, host=run.host)
     plan = (
         (
@@ -237,9 +243,12 @@ def revise(run, evidence, returned, receipts):
                 "authority or risk conflicts. Never change acceptance or grant a native approval. "
             ) + goal
             key = str(attempt + 1) + "-" + role
-            text, receipt = advice(proxy, len(prior) + 1, (role, stages, mission), packet, prior)
+            text, receipt = advice(
+                proxy, len(prior) + 1, (role, stages, mission), packet, prior, verify=verify
+            )
             check(receipt["session"] not in {p["session"] for p in proof.values()})
-            proof["refinement-" + key] = receipt
+            prefix = "correction-" if "refinement-1-product" in receipts else "refinement-"
+            proof[prefix + key] = receipt
             verdict = text.splitlines()[0].strip("* ").upper()
             check(verdict != "ESCALATE", "Conflicting delegated requirements")
             if role == "architecture-reviewer":
@@ -248,6 +257,7 @@ def revise(run, evidence, returned, receipts):
                 check(verdict == "REVISED" and len(text.splitlines()) > 1)
             prior[key] = result[role] = text
         if verdict == "PASS":
+            check(not verify, "A completed revision cannot be retried")
             return {
                 "revised-requirements": result["product"],
                 "functional-design": result["architect"],
@@ -255,4 +265,11 @@ def revise(run, evidence, returned, receipts):
                 "infrastructure-design": returned["infrastructure-design"],
                 "review": result["architecture-reviewer"],
             }, proof
+    if verify:
+        return {
+            **returned,
+            "revised-requirements": result["product"],
+            "functional-design": result["architect"],
+            "review": result["architecture-reviewer"],
+        }, proof
     raise ValueError("Independent review returned the revised requirements")

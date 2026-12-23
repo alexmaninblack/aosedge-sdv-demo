@@ -759,6 +759,14 @@ merge, deploy or access hardware.
    chat. Only a successful coordinator reply tied to that notice counts.
    A retry cannot reopen the task or republish the branch or PR.
 
+   If the Git push or draft creation command times out, preserve the
+   journal and read back the remote result. Continue only after confirming
+   the exact branch and commit for a push, or one open draft on the
+   intended repository, base and head for PR creation. Missing, ambiguous
+   or inconsistent evidence stops delivery. Never repeat the write to
+   discover whether it succeeded. Run the [offline rehearsal](engineering-rehearsal.md)
+   before trying this path on a live request.
+
 The protected host enrollment directory under
 `evidence/coordinator/delegations/<client request ID>/` contains the scope,
 single parent binding and separate DCO record. A chat message alone cannot
@@ -966,6 +974,31 @@ about existing behavior, safety, acceptance or authority stop delivery. The
 project records the delegated requirements and review separately from the
 native ledger. The coordinator still checks readiness for engineering.
 
+### Keep the evidence consistent between roles
+
+For a diagnostic addition selected by the registered profile, the host
+derives the read set from the inspected module, component references,
+entry point, validator and test fixtures. It includes applicable runtime
+and test files from the same Git snapshot. The host checks membership,
+content hashes and page capacity before delegation. No reference can
+be a proposed write. A draft diff remains advisory.
+
+The product and architecture roles, the independent design reviewer
+and the coordinator receive these sources. The transfer records the
+path and hash of each reference. Engineering and both verification
+rounds read the same files from the isolated candidate. QA and the
+reviewer inspect the patch and the source pages before passing a tree.
+An earlier opinion cannot establish a test result on a new tree.
+
+For an unresolved driver stop, the host records a Board-owned block
+without sending the parent to a project agent that cannot restore it.
+An isolated handoff can be running while the polling worker reports
+zero active jobs. The installer checks the driver's lock before stopping
+the worker and holds it during file replacement.
+The coordinator reports status in the requested chat language. The
+task, decision records and evidence remain in English. A status message
+grants no authority to retry a write, sign a commit or change the bench.
+
 ### Restore a paused intake
 
 Use the [recovery tool](../../scripts/engineering/project_recovery.py)
@@ -986,6 +1019,15 @@ monitor replaces an unowned wait and Paperclip must confirm the new review
 path before the driver proceeds. Its journal preserves the old hold and the
 new process identity. Never remove a hold, retry a launch with an unknown
 outcome or submit a native answer to repair a technical interruption.
+
+For a historical review with incomplete sources, check the exact inputs
+of the old clarification, design and both returned revisions. The driver
+only accepts a complete history with a matching published requirements
+revision. The expanded packet must supply a missing reference cited by
+the reviewer. Preserve the old decisions and send the returned design
+to its authors for a replacement and fresh independent review. An
+accepted verdict, partial history, changed review, competing write,
+owner interaction or changed baseline prevents this route.
 
 If a driver stopped after the coordinator accepted the design, the same
 command checks the reservation against its original task and message.

@@ -118,7 +118,7 @@ def decide(run, task, selected, park, question, *, verify=False):
         nativeQuestion=source.read_text(),
         stop=question,
         examples=read(refs),
-        references={p: run.files[p] for p in selected["references"] if p in run.files},
+        references={p: run.files[p] for p in selected["references"]},
         baseline=run.pins["main"],
     )
     proxy = SimpleNamespace(native=home, ws=run.ws, save=run.save, host=run.host)

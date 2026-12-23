@@ -4,6 +4,7 @@
 
 import hashlib
 import json
+import subprocess
 from uuid import UUID
 
 import project_candidate as candidate
@@ -386,6 +387,12 @@ def specialists(host, board, cfg, task, home, head, seal, tests):
                 brief["sourceObjects"] = objects
                 if review_return:
                     brief.update(mode="signed-review-recheck", previousReview=review_return)
+        if delegated:
+            import project_feedback
+
+            project_feedback.review_sources(
+                brief, read(home.parent / "delegated.json")["scope"], home.parent
+            )
         correction = extended or review_return is not None
         child, slot, key = dispatch.assign(
             host,
@@ -607,11 +614,20 @@ def publication(host, task, home, verified, owner, pins):
             )
         )
 
+    def send_once(step, command, *args):
+        # The remote may have committed the write before the CLI timed out.
+        # Keep the attempt journal and require the same readback as on success.
+        host.vd.journal(home, step, "started")
+        try:
+            command(repo, *args)
+        except subprocess.TimeoutExpired:
+            host.audit(task["identifier"], step + " timed out. Checking remote state.")
+
     if not (home / "push.json").exists():
         check(not remote() and not prs(), "Existing branch or pull request")
-        host.vd.journal(home, "push", "started")
-        git(
-            repo,
+        send_once(
+            "push",
+            git,
             "-c",
             "core.hooksPath=/dev/null",
             "push",
@@ -624,7 +640,6 @@ def publication(host, task, home, verified, owner, pins):
     )
     if not (home / "open-pr.json").exists():
         check(not prs())
-        host.vd.journal(home, "open-pr", "started")
         text = git(repo, "show", "-s", "--format=%b").split("Signed-off-by:")[0].strip()
         tests = verified["tests"]
         if owner.get("channel") == "delegated":
@@ -638,8 +653,9 @@ def publication(host, task, home, verified, owner, pins):
             + str(tests["candidate"]["tests"])
             + ". QA and independent review passed. No hardware testing or deployment."
         )
-        cmd(
-            repo,
+        send_once(
+            "open-pr",
+            cmd,
             "gh",
             "pr",
             "create",
@@ -655,7 +671,9 @@ def publication(host, task, home, verified, owner, pins):
             "--body",
             text,
         )
-    (pr,) = prs()
+    drafts = prs()
+    check(len(drafts) == 1, "Expected one draft after publication")
+    (pr,) = drafts
     check(
         pr["headRefOid"] == head
         and pr["baseRefName"] == profile["branch"]
