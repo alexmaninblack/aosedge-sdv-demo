@@ -91,6 +91,8 @@ class Board:
             raise AssertionError((method, path))
         name, _, tail = path.removeprefix("/api/issues/").partition("/")
         (row,) = [r for r in [c.chat, *c.rows] if name in (r["id"], r.get("identifier"))]
+        if tail == "documents" and method == "GET":
+            return [d for key, d in self.documents.items() if key.startswith(path + "/")]
         if tail.startswith("documents/") and row == c.rows[0]:
             key = Path(tail).name
             if method == "GET":
@@ -112,6 +114,7 @@ class Board:
                     body,
                     id=uid(),
                     issueId=name,
+                    createdByUserId=self.user,
                     companyId=cfg["company"],
                     effectiveResolverPolicy="human_only",
                     status="pending",
@@ -862,6 +865,95 @@ class ProjectJourney(unittest.TestCase):
     def test_from_returned_design_through_interruption_and_correction(self):
         self.finish(True)
 
+    def test_two_parked_returns_resume_from_the_seventh_role(self):
+        self.intake()
+        self.assertEqual(self.tick(), "project_review")
+        self.agents()
+        self.assertEqual(self.tick(), "native_transfer")
+        calls = []
+        home = self.native / "clarification"
+
+        def invoke(folder, prompt):
+            slot = int(folder.name.split("-")[0])
+            if "clarification" in folder.parts:
+                calls.append(slot)
+                if slot > 6:
+                    self.assertIn('"latest": "RETURN\\nMap failures"', prompt)
+                    self.assertIn('"previous": ["RETURN\\nCheck size"]', prompt)
+                body = {3: "RETURN\nCheck size", 6: "RETURN\nMap failures", 9: "PASS"}.get(
+                    slot, "TECHNICAL\nValidate size and map failures."
+                )
+            else:
+                body = "PASS" if folder.name.endswith("-review") else "Validate through EOF."
+            (folder / "advice.md").write_text(body)
+            events = [
+                dict(type="thread.started", thread_id=uid()),
+                dict(type="item.completed", item=dict(type="agent_message", text=body)),
+                dict(type="turn.completed"),
+            ]
+            (folder / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+
+        def old_limit(run, stage, findings, body):
+            if findings:
+                proof = [read(f / "receipt.json") for f in sorted((home / "roles").iterdir())]
+                write(home / "conflict.json", dict(reason=body, proof=proof))
+                raise ValueError("Old review limit")
+            findings.append(body)
+
+        self.enterContext(patch.object(transfer.roles, "materials", return_value={}))
+        self.enterContext(patch.object(transfer.roles, "invoke", invoke))
+        self.enterContext(patch.object(transfer.roles, "advice", recorded_advice))
+        with (
+            patch.object(transfer.roles, "correction", lambda evidence, findings: evidence),
+            patch.object(transfer.roles, "record_return", old_limit),
+            self.assertRaisesRegex(ValueError, "Old review limit"),
+        ):
+            self.drive()
+        original = (home / "conflict.json").read_bytes()
+        write(self.folder / "hold.json", dict(reason=recovery.INTERRUPTED))
+        self.simulate_driver_exit()
+        args = self.host, self.board, self.c.cfg, self.task, self.folder
+        self.check_resume(args, home / "roles/6-requirements-analysis/advice.md")
+        self.assertEqual(calls, list(range(1, 7)))
+        self.drive()
+        self.assertEqual(calls, list(range(1, 10)))
+        self.assertEqual((home / "conflict.json").read_bytes(), original)
+        self.assertEqual(len(read(home / "decision.json")["proof"]), 9)
+        self.assert_single_handoff()
+
+    def exercise_review_stop(self, kind, expected):
+        self.intake()
+        self.assertEqual(self.tick(), "project_review")
+        self.agents()
+        self.assertEqual(self.tick(), "native_transfer")
+        verdict = "ESCALATE" if kind == "owner" else "RETURN"
+
+        def role(*a, **kwargs):
+            text, pin = self.advice(*a, **kwargs)
+            if a[2][0] == "product-lead":
+                text = verdict + "\nUnresolved scope boundary."
+            return text, pin
+
+        with patch.object(transfer.roles, "advice", role), self.assertRaises(ValueError):
+            self.drive()
+        review = recovery.review_stop_record(self.folder, recovery.INTERRUPTED)
+        self.assertEqual(review["kind"], kind)
+        hold = dict(reason=recovery.INTERRUPTED, review=review)
+        write(self.folder / "hold.json", hold)
+        for _ in range(3):
+            delivery.tick(self.host, self.board, {self.fx.profile["workflow"]: workflow.tick})
+        self.assertEqual(len(self.board.cards), expected)
+        self.assertEqual(len(self.board.documents), 1)
+        self.assertFalse((self.folder / "delegated.json").exists())
+        self.assertFalse(self.repo.actions)
+
+    def test_conflict_posts_only_one_owner_question(self):
+        self.exercise_review_stop("owner", 1)
+        self.assertEqual(self.board.cards[0]["effectiveResolverPolicy"], "human_only")
+
+    def test_repeated_finding_only_reports_a_technical_stop(self):
+        self.exercise_review_stop("technical", 0)
+
     def test_returned_partial_sources_resume_at_the_authors_only(self):
         self.intake()
         self.assertEqual(self.tick(), "project_review")
@@ -901,6 +993,11 @@ class ProjectJourney(unittest.TestCase):
         self.enterContext(patch.object(transfer.roles, "advice", recorded_advice))
         with (
             patch.object(transfer, "deliver", earlier),
+            # Seed a transcript from the two-revision policy. Restore the
+            # current policy before reading or resuming this transcript.
+            patch.object(transfer.roles, "REVIEW_LIMIT", 3),
+            patch.object(transfer.roles, "correction", lambda evidence, findings: evidence),
+            patch.object(transfer.roles, "record_return", lambda r, s, f, b: f.append(b)),
             self.assertRaisesRegex(ValueError, "Independent review returned"),
         ):
             self.drive()
@@ -911,6 +1008,14 @@ class ProjectJourney(unittest.TestCase):
         self.assertEqual(self.task["status"], "blocked")
         self.assertEqual(self.task["unblockDescriptor"]["owner"], "board")
         self.assertNotIn("comment", self.task)
+        self.simulate_driver_exit()
+        self.check_resume(args, self.native / "refinement-0/roles/6-review/advice.md")
+        self.assertEqual(len(calls), 15)
+        self.drive()
+        self.assertEqual(calls[15:], ["requirements-analysis", "domain-design", "review"])
+        self.assert_single_handoff()
+
+    def simulate_driver_exit(self):
         self.enterContext(patch.object(recovery, "stopped"))
         self.enterContext(
             patch.object(
@@ -930,7 +1035,8 @@ class ProjectJourney(unittest.TestCase):
                 ),
             )
         )
-        file = self.native / "refinement-0/roles/6-review/advice.md"
+
+    def check_resume(self, args, file):
         saved = file.read_bytes()
         file.write_text("PASS")
         with self.assertRaises(ValueError):
@@ -939,9 +1045,8 @@ class ProjectJourney(unittest.TestCase):
         self.assertIn("Verified", recovery.recover(*args, False))
         recovery.recover(*args, True)
         self.assertEqual(recovery.recover(*args, True), "Already handed off")
-        self.assertEqual(len(calls), 15)
-        self.drive()
-        self.assertEqual(calls[15:], ["requirements-analysis", "domain-design", "review"])
+
+    def assert_single_handoff(self):
         self.assertEqual(self.board.effects["park"], 1)
         self.assertEqual(self.board.effects["intent"], 1)
         self.assertEqual(self.board.effects["requirements-analysis"], 1)

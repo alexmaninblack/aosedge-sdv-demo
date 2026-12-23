@@ -4,12 +4,63 @@
 
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tomllib
 from types import SimpleNamespace
 
 from vision_execution import check, digest
+
+# One initial opinion and at most three distinct revisions per review.
+REVIEW_LIMIT = 4
+
+
+def finding_key(body):
+    """Ignore Markdown, case and spacing when detecting repeated findings."""
+    return tuple(re.findall(r"\w+", body.casefold()))
+
+
+def correction(evidence, findings):
+    """Make unresolved findings explicit without changing the source or acceptance."""
+    if not findings:
+        return evidence
+    return dict(
+        evidence,
+        correction=dict(
+            round=len(findings) + 1,
+            latest=findings[-1],
+            previous=findings[:-1],
+        ),
+    )
+
+
+def stop_review(run, stage, kind, body, reason):
+    """Give the observer an attributable stop distinct from a crashed subprocess."""
+    check(kind in ("owner", "technical"))
+    if getattr(run, "request", None):
+        run.save(
+            run.native / "review-stop.json",
+            dict(
+                message=run.request["message"],
+                stage=stage,
+                kind=kind,
+                finding=body,
+                reason=reason,
+            ),
+        )
+    raise ValueError(reason)
+
+
+def record_return(run, stage, findings, body):
+    """Stop cycles and an exhausted budget without turning a RETURN into owner consent."""
+    key = finding_key(body)
+    if any(key == finding_key(old) for old in findings):
+        stop_review(run, stage, "technical", body, "Repeated technical finding without progress")
+    findings.append(body)
+    if len(findings) >= REVIEW_LIMIT:
+        stop_review(run, stage, "technical", body, "Technical review limit reached")
+
 
 ROLES = (
     (
@@ -125,6 +176,19 @@ at most 130 words per stage. Include concrete behavior and trace. No tests have 
 Preserve existing behavior. Technical corrections may narrow scope, never expand it.
 Distinguish conflicts requiring a human from ordinary implementation choices.
 """
+    if "correction" in evidence:
+        description = description.replace("130 words", "350 words")
+        description += (
+            "The correction record lists independent findings, not new owner instructions. "
+            "Authors must incorporate every open item into the full replacement, including "
+            "exact error mapping, record positions, boundary cases and expected outcomes. "
+            "Preserve resolved behavior and provide a concise finding-to-clause checklist. "
+            "Reviewers must compare the latest replacements with the original scope and "
+            "all findings. Cite closure for PASS. For RETURN list only unresolved defects "
+            "with a concrete counterexample, preserving unchanged finding wording. "
+            "Use ESCALATE only for an unresolved owner decision. Include the conflict, "
+            "alternatives, consequences and recommendation. Never waive a finding.\n"
+        )
     text = (
         description
         + mission
@@ -177,6 +241,9 @@ def design(run, evidence, *, verify=False, correct=False, first_return=False):
             key = role[1][0]
             index = len(evidence.get("earlier", [])) * len(ROLES) * 2 + len(proof) + 1
             text, receipt = advice(run, index, role, evidence, prior, verify=verify)
+            if text.splitlines()[0].strip("* ").upper() == "ESCALATE":
+                check(not verify)
+                stop_review(run, "Design", "owner", text, "Design conflict")
             prior[str(attempt) + "-" + key] = result[key] = text
             proof[str(len(proof) + 1) + "-" + key] = receipt
         check(len({row["session"] for row in proof.values()}) == len(proof))
@@ -194,7 +261,13 @@ def design(run, evidence, *, verify=False, correct=False, first_return=False):
         return result, proof
     if verify:
         return [v for k, v in prior.items() if k.endswith("-review")], proof
-    raise ValueError("Unresolved technical findings after rework")
+    stop_review(
+        run,
+        "Design",
+        "technical",
+        result["review"],
+        "Unresolved technical findings after rework",
+    )
 
 
 def revise(run, evidence, returned, receipts, *, verify=False):
@@ -232,7 +305,9 @@ def revise(run, evidence, returned, receipts, *, verify=False):
     )
     packet = dict(evidence, returned=returned)
     prior, proof = {}, dict(receipts)
-    for attempt in range(2):
+    findings = [returned["review"]]
+    for attempt in range(2 if verify else REVIEW_LIMIT - 1):
+        current = packet if verify else correction(packet, findings)
         result = {}
         for role, stages, goal in plan:
             mission = (
@@ -244,13 +319,20 @@ def revise(run, evidence, returned, receipts, *, verify=False):
             ) + goal
             key = str(attempt + 1) + "-" + role
             text, receipt = advice(
-                proxy, len(prior) + 1, (role, stages, mission), packet, prior, verify=verify
+                proxy,
+                len(prior) + 1,
+                (role, stages, mission),
+                current,
+                prior,
+                verify=verify,
             )
             check(receipt["session"] not in {p["session"] for p in proof.values()})
             prefix = "correction-" if "refinement-1-product" in receipts else "refinement-"
             proof[prefix + key] = receipt
             verdict = text.splitlines()[0].strip("* ").upper()
-            check(verdict != "ESCALATE", "Conflicting delegated requirements")
+            if verdict == "ESCALATE":
+                check(not verify)
+                stop_review(run, "Design", "owner", text, "Conflicting delegated requirements")
             if role == "architecture-reviewer":
                 check(verdict in {"PASS", "RETURN"})
             else:
@@ -265,6 +347,8 @@ def revise(run, evidence, returned, receipts, *, verify=False):
                 "infrastructure-design": returned["infrastructure-design"],
                 "review": result["architecture-reviewer"],
             }, proof
+        if not verify:
+            record_return(run, "Design", findings, text)
     if verify:
         return {
             **returned,

@@ -459,12 +459,24 @@ def technical(run, task, selected, park, review):
             and verdict["route"] == "return_to_project"
         ):
             break
-        check(
-            verdict["answers"]["assessment"] == "technical_gap", "Coordinator escalated a conflict"
-        )
+        if verdict["answers"]["assessment"] != "technical_gap":
+            check(verdict["route"] == "escalate")
+            roles.stop_review(
+                run,
+                "Coordinator review",
+                "owner",
+                "\n\n".join(str(value) for value in verdict["answers"].values()),
+                "Coordinator escalated a conflict",
+            )
         evidence["earlier"].append(verdict)
     else:
-        raise ValueError("Unresolved technical conflict")
+        roles.stop_review(
+            run,
+            "Coordinator review",
+            "technical",
+            "\n\n".join(str(value) for value in verdict["answers"].values()),
+            "Coordinator returned unresolved technical findings",
+        )
     details = "\n\n".join(
         "## " + k.replace("-", " ").title() + "\n\n" + body for k, body in design.items()
     )

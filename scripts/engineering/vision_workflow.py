@@ -331,6 +331,19 @@ def tick(host, board):
             continue
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         check(folder.resolve() == folder)
+        if (folder / "hold.json").is_file() and not delegated:
+            import project_recovery
+
+            hold = read(folder / "hold.json")
+            event = "review-stop-" + change.fingerprint(hold)[:16]
+            if "review" in hold and not (folder / event / "delivered.json").exists():
+                try:
+                    project_recovery.report_stop(host, board, cfg, row, folder, hold)
+                except (ValueError, KeyError, TypeError, IndexError, host.vd.Hold) as e:
+                    # Preserve the stop and any partial publication. A stale card
+                    # on this issue must not block unrelated project requests.
+                    host.audit(row["identifier"], "Review notification held: " + type(e).__name__)
+                    continue
         if any(folder.glob("route-notice-*.json")):
             import project_recovery
 
@@ -445,7 +458,15 @@ def tick(host, board):
         ) as e:
             reason = str(e)[:150] if isinstance(e, (ValueError, host.vd.Hold)) else type(e).__name__
             host.audit(task["identifier"], "Hold " + reason)
-            host.write(folder / "hold.json", dict(reason=reason, when=host.now()))
+            hold = dict(reason=reason, when=host.now())
+            handoff = (folder / "native-intake/start.json").is_file() and not delegated
+            if handoff:
+                import project_recovery
+
+                review = project_recovery.review_stop_record(folder, reason)
+                if review:
+                    hold["review"] = review
+            host.write(folder / "hold.json", hold)
             if formal and saved.get("kind") == "workflow" and not task.get("executionRunId"):
                 # Only launch may create a transition directory. A preflight
                 # failure must not look like a lost launch receipt on recovery.
@@ -468,9 +489,11 @@ def tick(host, board):
                     ),
                     notice,
                 )
-            if (folder / "native-intake/start.json").is_file() and not delegated:
-                import project_recovery
-
+            if handoff and "review" in hold:
+                # The durable stop is delivered on the next poll. A status change out
+                # of backlog would wake the lead and start unrelated disposition repairs.
+                continue
+            if handoff:
                 project_recovery.queue(
                     host,
                     folder,
@@ -478,7 +501,7 @@ def tick(host, board):
                     "Delivery paused during the native handoff. Inspect the saved question, agent reviews "
                     "and worker receipts before resuming the original request. No owner decision was recorded.",
                 )
-                if not deferring:
+                if not deferring and task["status"] != "backlog":
                     project_recovery.block_handoff(host, board, cfg, task, folder)
             elif task["status"] == "backlog" and not deferring:
                 host.transition(

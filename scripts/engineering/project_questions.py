@@ -95,13 +95,39 @@ def verdict(text):
     return text.splitlines()[0].strip("* ").upper()
 
 
-def decide(run, task, selected, park, question, *, verify=False):
+def decide(run, task, selected, park, question, *, verify=False, inspect_return=False):
     """The architect proposes, product formalizes and a separate reviewer challenges the choice."""
     home = run.native / "clarification"
-    if verify:
+    pin = getattr(run, "clarification_return", None)
+    legacy = False
+    if inspect_return or (pin and not verify):
+        check(not (inspect_return and (verify or pin)))
+        check((home / "examples.json").is_file() and not (home / "decision.json").exists())
+        check(not (run.native / "review-stop.json").exists())
+        saved = read(home / "conflict.json")
+        check(len(saved["proof"]) == 6 and verdict(saved["reason"]) == "RETURN")
+        check(not pin or change.fingerprint(saved) == pin)
+        check(
+            {path.name for path in (home / "roles").iterdir()}
+            == {f"{i + 1}-{row['stages'][0]}" for i, row in enumerate(saved["proof"])}
+        )
+    elif verify:
         check((home / "decision.json").is_file() and (home / "examples.json").is_file())
-        check(not (home / "conflict.json").exists())
+        previous = read(home / "decision.json")
+        legacy = "reviewVersion" not in previous
+        check(legacy or previous["reviewVersion"] == 2)
+        check(not pin or previous.get("priorReturn") == pin)
+        if previous.get("priorReturn"):
+            check(not legacy)
+            pin = previous["priorReturn"]
+            check(change.fingerprint(read(home / "conflict.json")) == pin)
+        else:
+            check(not (home / "conflict.json").exists())
     else:
+        check(
+            not (home / "conflict.json").exists(),
+            "Verify the saved return before continuing",
+        )
         home.mkdir(mode=0o700, exist_ok=True)
     check(home.resolve() == home)
     source = run.scope / "inception" / workflow.STAGE / FILE
@@ -152,27 +178,46 @@ def decide(run, task, selected, park, question, *, verify=False):
             "Identify exact technical corrections if needed. No owner decision is being requested.",
         ),
     ]
-    proof, prior = [], {}
-    for attempt in range(2):
+    proof, prior, findings = [], {}, []
+    for attempt in range(roles.REVIEW_LIMIT):
+        frozen = (inspect_return or pin) and attempt < 2
+        packet = evidence if frozen or legacy else roles.correction(evidence, findings)
         for name, steps, mission in specs:
             body, record = roles.advice(
                 proxy,
                 len(proof) + 1,
                 (name, steps, common + mission),
-                evidence,
+                packet,
                 prior,
-                verify=verify,
+                verify=bool(verify or frozen),
             )
             check(record["session"] not in {p["session"] for p in proof} | {question["session"]})
             proof.append(record)
             prior[str(attempt) + "-" + name] = body
             if verdict(body) == "ESCALATE":
-                check(not verify)
-                run.save(home / "conflict.json", dict(reason=body, proof=proof))
-                raise ValueError("Unresolved product or authority conflict")
+                check(not verify and not frozen)
+                if not pin:
+                    run.save(home / "conflict.json", dict(reason=body, proof=proof))
+                roles.stop_review(
+                    run,
+                    "Requirements",
+                    "owner",
+                    body,
+                    "Unresolved product or authority conflict",
+                )
             check(
                 verdict(body) in ({"PASS", "RETURN"} if name == "product-lead" else {"TECHNICAL"})
             )
+        if frozen:
+            check(verdict(body) == "RETURN")
+            findings.append(body)
+            if attempt == 1:
+                record = dict(reason=body, proof=proof)
+                check(record == read(home / "conflict.json"))
+                check(roles.finding_key(body) != roles.finding_key(findings[0]))
+                if inspect_return:
+                    return change.fingerprint(record)
+            continue
         if verdict(body) == "PASS":
             prefix = str(attempt) + "-"
             decision = dict(
@@ -183,10 +228,16 @@ def decide(run, task, selected, park, question, *, verify=False):
                 body=body,
                 requirement=prior[prefix + "architect"] + "\n\n" + prior[prefix + "product"],
             )
+            if not legacy:
+                decision["reviewVersion"] = 2
+                if pin:
+                    decision["priorReturn"] = pin
             if verify:
                 check(read(home / "decision.json") == decision)
                 return decision
             return run.save(home / "decision.json", decision)
-    check(not verify)
-    run.save(home / "conflict.json", dict(reason=body, proof=proof))
-    raise ValueError("Independent clarification review requires escalation")
+        if verify:
+            findings.append(body)
+        else:
+            roles.record_return(run, "Requirements", findings, body)
+    raise ValueError("Missing complete clarification decision")

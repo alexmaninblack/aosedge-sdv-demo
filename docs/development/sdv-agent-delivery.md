@@ -969,10 +969,31 @@ For a new offline addition within the reviewed scope, the architect chooses
 an interface, the product agent translates it into measurable requirements
 and an independent product lead checks them. The team can use comparable
 helpers from pinned draft heads as examples. Drafts cannot override the
-accepted requirements. An independent return permits one revision. Conflicts
-about existing behavior, safety, acceptance or authority stop delivery. The
-project records the delegated requirements and review separately from the
-native ledger. The coordinator still checks readiness for engineering.
+accepted requirements. The project records delegated requirements and
+reviews separately from the native ledger. The coordinator still checks
+readiness for engineering.
+
+### Return a finding to its authors
+
+The independent product lead checks the clarification. The independent
+architecture reviewer checks the design. A `RETURN` sends the latest finding
+and earlier findings back to the product and architecture roles. The
+authors replace the affected text, explain which clauses resolve each
+finding and retain the original acceptance criteria. The reviewer checks
+the replacement in a separate session. Only a `PASS` can advance the work.
+
+Each clarification or delegated design correction allows four evaluations
+including the initial review. A repeated finding (ignoring case, spacing
+and punctuation) or an exhausted budget pauses delivery. The coordinator
+chat receives a link to the technical finding. No routine approval is
+requested. The coordinator's own readiness check allows one correction.
+
+An explicit `ESCALATE` signals a conflict over intent, contract, behavior,
+risk or authority. The worker attaches the evidence and publishes one
+owner question in Inbox, tied to that document revision. The owner can
+retain scope and defer the conflict or request an impact analysis. The
+answer records direction for a subsequent review. Delivery stays paused.
+Only the separate DCO action can authorize signing the exact contribution.
 
 ### Keep the evidence consistent between roles
 
@@ -990,8 +1011,9 @@ rounds read the same files from the isolated candidate. QA and the
 reviewer inspect the patch and the source pages before passing a tree.
 An earlier opinion cannot establish a test result on a new tree.
 
-For an unresolved driver stop, the host records a Board-owned block
-without sending the parent to a project agent that cannot restore it.
+For an interrupted driver, the host preserves the hold and queues a
+coordinator notification. It leaves backlog assignments in place to
+avoid waking a project agent for an unrelated status repair.
 An isolated handoff can be running while the polling worker reports
 zero active jobs. The installer checks the driver's lock before stopping
 the worker and holds it during file replacement.
@@ -1019,6 +1041,15 @@ monitor replaces an unowned wait and Paperclip must confirm the new review
 path before the driver proceeds. Its journal preserves the old hold and the
 new process identity. Never remove a hold, retry a launch with an unknown
 outcome or submit a native answer to repair a technical interruption.
+
+For a historical clarification that stopped after two distinct returns,
+the check reconstructs the six role inputs and verifies the recorded
+events, outputs, session identities and receipts. Both independent
+findings must match the saved record. Any signed work, later delivery
+step, pending decision, missing evidence or changed input stops recovery.
+The first new session belongs to the architect. The original six sessions,
+unanswered question and native park remain intact. Repeating resume
+reuses the existing handoff receipt.
 
 For a historical review with incomplete sources, check the exact inputs
 of the old clarification, design and both returned revisions. The driver

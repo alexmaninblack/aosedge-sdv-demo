@@ -92,6 +92,120 @@ def queue(host, folder, event, text):
     finish.save(host, folder / ("route-notice-" + event + ".json"), dict(id=event, details=text))
 
 
+def review_stop_record(folder, reason):
+    """Only a driver that recorded its own terminal verdict can request an escalation."""
+    if reason != INTERRUPTED:
+        return None
+    message = str(UUID(read(folder / "request.json")["message"]))
+    path = folder / "native-history" / message / "review-stop.json"
+    if not path.is_file() or path.resolve() != path:
+        return None
+    record = read(path)
+    check(record["message"] == message and record["kind"] in ("technical", "owner"))
+    check(record["stage"] in ("Requirements", "Design", "Coordinator review"))
+    check(record["finding"].strip() and record["reason"].strip())
+    return record
+
+
+def report_stop(host, board, cfg, task, folder, hold):
+    """Deliver one evidence document and, for an owner conflict only, one Inbox question."""
+    import project_exception
+    import project_workflow as wf
+
+    record = hold["review"]
+    check(record == review_stop_record(folder, hold["reason"]))
+    check(task["id"] == folder.name and cfg["owner"] == board.user)
+    check(task["originIssueId"] == cfg["chat"] and task["createdByAgentId"] == cfg["agent"])
+    check(task["projectId"] == cfg["project"] and task["companyId"] == cfg["company"])
+    check(not (folder / "delegated.json").exists())
+    event = "review-stop-" + change.fingerprint(hold)[:16]
+    home = folder / event
+    home.mkdir(mode=0o700, exist_ok=True)
+    check(home.resolve() == home)
+    owner = record["kind"] == "owner"
+    title = record["stage"] + (" · Owner decision" if owner else " · Technical review paused")
+    next_step = (
+        "Keep the accepted scope and defer the conflicting part, or describe the proposed "
+        "change for a new impact review. I recommend retaining the accepted scope until "
+        "the conflict has been resolved."
+        if owner
+        else "The technical reviewers could not close this finding. The engineering lead should "
+        "compare the returned clauses with the pinned sources before resuming. "
+        "No owner decision is requested."
+    )
+    body = (
+        "## "
+        + title
+        + "\n\n"
+        + record["reason"]
+        + ".\n\n"
+        + next_step
+        + "\n\n## Review evidence\n\n"
+        + "\n".join("    " + line for line in record["finding"].splitlines())
+        + "\n\nThe original intake stays parked. No approval, sign-off or publication is granted."
+    )
+    link = finish.document(host, board, task, home, event, title, body)
+    if owner:
+        pin = read(home / event / "document.json")
+        target = dict(
+            type="issue_document",
+            issueId=task["id"],
+            key=event,
+            documentId=pin["document"],
+            revisionId=pin["revision"],
+        )
+        state = dict(
+            question=event,
+            title=title,
+            packet=dict(
+                kind="question",
+                questionText="How should the team resolve this conflict?\n\n"
+                + record["finding"][:1700]
+                + "\n\n"
+                + next_step,
+            ),
+            choices=[
+                dict(
+                    id="defer",
+                    label="Keep scope and defer the conflict",
+                    description="Keep the current contract and preserve the finding.",
+                ),
+                dict(
+                    id="review",
+                    label="Request impact analysis",
+                    description="Assess alternatives before any change of scope.",
+                ),
+            ],
+        )
+        saved = dict(
+            kind="workflow",
+            stage=workflow.STAGE,
+            action="question",
+            question=event,
+            target=target,
+            document=pin,
+            packet=wf.fingerprint(state["packet"]),
+            card=wf.decision(task, state, target, cfg["owner"], link),
+        )
+        project_exception.publish(host, board, cfg, task, home, saved)
+    answered = (home / "owner.json").is_file()
+    status = (
+        "The owner recorded a direction. The team must review it before resuming."
+        if answered
+        else "A decision about scope or authority is in Inbox."
+        if owner
+        else next_step
+    )
+    queue(
+        host,
+        folder,
+        event + ("-answered" if answered else ""),
+        f"[{title}]({link}). {record['reason']}. {status}",
+    )
+    if not owner or answered:
+        finish.save(host, home / "delivered.json", dict(link=link, owner=owner))
+
+
 def block_handoff(host, board, cfg, task, folder):
     """Keep a terminal driver hold distinct from an assignment to the project agent."""
     path = ISSUES + folder.name
@@ -188,6 +302,29 @@ def review_stop(run, task, selected, park):
     return transfer.returned_design(reviews, proof, decision)
 
 
+def clarification_stop(run, task, selected, park):
+    """Reconstruct the initial and revised technical reviews without launching a role."""
+    base = run.native
+    transfer.handoff.parked(run.scope, park)
+    check("clarification" in park and not (run.folder / "native-intake/recovery").exists())
+    check(not any(base.glob("assessment-*")) and not any(base.glob("refinement-*")))
+    for key in (
+        "roles",
+        "documents",
+        "binding.json",
+        "transfer.json",
+        "reservation.json",
+        "released.json",
+    ):
+        check(
+            not (base / key).exists(),
+            "Delivery already progressed beyond clarification",
+        )
+    check(read(base / "before.json")["review"] == park["clarification"])
+    check(transfer.references(run, selected))
+    return questions.decide(run, task, selected, park, park["clarification"], inspect_return=True)
+
+
 def verify(host, board, cfg, task, folder):
     """Verify the original authority, lead pass, source and audit before any recovery write."""
     uid = folder.name
@@ -264,7 +401,14 @@ def verify(host, board, cfg, task, folder):
             pins=pins,
             lead=lead,
         )
-        extra["designReturn"] = review_stop(run, task, selection, proof)
+        if (base / "clarification/conflict.json").exists() and not (
+            base / "clarification/decision.json"
+        ).exists():
+            check(not board.call(ISSUES + uid + "/documents"))
+            extra["clarificationReturn"] = clarification_stop(run, task, selection, proof)
+        else:
+            extra["designReturn"] = review_stop(run, task, selection, proof)
+    if "designReturn" in extra:
         document = board.call(ISSUES + uid + "/documents/requirements-analysis")
         check(
             read(base / "documents/requirements-analysis/document.json")

@@ -127,6 +127,17 @@ class Clarification(unittest.TestCase):
         self.assertIn("Revised", result["requirement"])
         self.assertEqual(self.file.read_text(), "Which interface?\n[Answer]:\n")
 
+    def test_review_budget_and_normalized_cycles_cannot_produce_a_pass(self):
+        run = SimpleNamespace()
+        findings = []
+        for item in ["First", "Second", "Third"]:
+            q.roles.record_return(run, "Requirements", findings, "RETURN\n" + item)
+        with self.assertRaisesRegex(ValueError, "Repeated technical finding"):
+            q.roles.record_return(run, "Requirements", findings, "**return**  FIRST.")
+        with self.assertRaisesRegex(ValueError, "Technical review limit"):
+            q.roles.record_return(run, "Requirements", findings, "RETURN\nFourth")
+        self.assertFalse((self.folder / "clarification/decision.json").exists())
+
     def test_design_separates_original_from_coordinator_interpretation(self):
         base = dict(assignment="Stop after match.", earlier=[])
         tagged = recovery.transfer.with_source(base, "owner-message", "Return the index.", True)
