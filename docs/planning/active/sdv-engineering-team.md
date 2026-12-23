@@ -3,10 +3,10 @@
 
 # SDV Lab engineering team and rollout plan
 
-- Status: Accepted direction. Phase 1 is in progress.
-- Version: 1.4
+- Status: Accepted direction. Phase 1.2 closed for Vision Pilot. Phase 1.3 is next.
+- Version: 1.5
 - Prepared: 2026-12-17
-- Updated: 2026-12-20
+- Updated: 2026-12-23
 - Owner: SDV Engineering Coordinator
 - First reference project: Vision Pilot
 
@@ -16,10 +16,11 @@ a platform change and a system feature. Keep product knowledge in project
 profiles and tools. Keep the rules for handoffs, independent verification,
 recovery and escalation common to all teams.
 
-**Current work.** [Phase 1](#phase-1-vision-pilot) starts with the existing
-Vision implementation. The first deliverable is a reproducible offline
-change with an independently reviewed candidate. Portability remains open
-until another project uses the same process.
+**Current work.** [Specification integration](#phase-13-specification-integration) will
+connect one reviewed Vision Pilot candidate to all five project tabs.
+Start with AutoSpeed counts in SDV-205. Keep the candidate separate from
+the current product baseline. Portability remains open until another
+project uses the same process.
 
 ```mermaid
 flowchart TD
@@ -291,30 +292,91 @@ source evidence separate from approval to activate a service.
 | Step | Exit evidence | Current scope |
 | --- | --- | --- |
 | 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
-| 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Offline workflow rehearsal](../../development/engineering-rehearsal.md) passed. Uninterrupted live confirmation pending |
-| 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | Planned |
+| 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Closed for registered Vision Pilot requests](#phase-12-acceptance) on 23 December 2026 |
+| 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | [Next, starting with SDV-205](#phase-13-specification-integration) |
 | 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | Planned |
 | 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
 | 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
 | 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
 
-SDV-172 reached a draft after repairs before DCO. The local rehearsal
+### Phase 1.2 acceptance
+
+**23 December 2026 · SDV Engineering Coordinator.** The owner requested
+closure after the uninterrupted AutoSpeed trial. The six records below
+each have one parent task for the original message, a separate scope
+decision, one human DCO and one final reply with the PR, report and log.
+Corrective assignments and progress updates remain part of that history.
+
+| Request | Component and requirement | Verified candidate | Draft |
+| --- | --- | --- | --- |
+| SDV-164 · Shadow Plan availability | Assessment · VP-RQ-05 | `fa1f94c33` | [13](https://github.com/alexmaninblack/vision-pilot-services/pull/13) |
+| SDV-172 · First available result after a gap | Assessment · VP-RQ-07 | `5991c7895` | [14](https://github.com/alexmaninblack/vision-pilot-services/pull/14) |
+| SDV-181 · Duplicate and out-of-order results | Assessment · VP-RQ-06 | `db18eed27` | [15](https://github.com/alexmaninblack/vision-pilot-services/pull/15) |
+| SDV-189 · Longest interval | Assessment · VP-RQ-08 | `0696f439b` | [16](https://github.com/alexmaninblack/vision-pilot-services/pull/16) |
+| SDV-197 · Camera timing | Perception · VP-RQ-01 | `772491f78` | [17](https://github.com/alexmaninblack/vision-pilot-services/pull/17) |
+| SDV-205 · AutoSpeed counts | Perception · VP-RQ-02 | `6f3e52a1a` | [18](https://github.com/alexmaninblack/vision-pilot-services/pull/18) |
+
+**Recovery evidence.** SDV-172 reached a draft after repairs before DCO. The [local rehearsal](../../development/engineering-rehearsal.md)
 covers the [intake rules](../../development/project-profile.md#phase-12-request-analysis),
 handoff, review, DCO, publication and return. A simulated remote write
 exposed a timeout that prevented reconciliation. The local fix checks
-the remote state once without repeating the write. Activation and live
-confirmation remain separate.
+the remote state once without repeating the write.
 
 SDV-181 exposed a missing source at the independent design review.
 The [source recovery rehearsal](../../development/engineering-rehearsal.md#reproduce-an-incomplete-design-review)
 now verifies the complete handoff, two returned revisions and a single
-owner decision request. Treat the live continuation as recovery evidence.
-A clean run is still required for uninterrupted qualification.
+owner decision request. SDV-197 resumed after the catalog refresh and
+paged PR comparison were repaired. These recoveries are distinct from
+the uninterrupted trial below.
 
-For 1.2, observe a direct owner request in the coordinator chat without
-file paths, requirement numbers or routing phrases. Verify the actual
-assignment and independent scope decision. Repeat with an overlapping
-request and verify that no duplicate task appears. Keep DCO separate.
+**Uninterrupted trial.** In SDV-205 the owner described the four counts,
+empty results, unavailable data and invalid inputs without specifying
+paths, requirement IDs or a workflow. The Coordinator mapped the request
+to Perception, VP-UC-01, VP-RQ-02, the Perception design and VP-TC-02.
+The Project Lead independently checked the overlap with
+[PR 4](https://github.com/alexmaninblack/vision-pilot-services/pull/4)
+in SDV-206. Both requests refer to the publication pipeline. The new
+diagnostic reads a saved result and only adds its module, tests and
+documentation. The team left the pipeline untouched.
+
+Native AWS AI-DLC paused on an interface question. Paperclip recorded
+the technical decision separately. SDV-210 identified test isolation
+risk. SDV-211 corrected it. SDV-212 and SDV-213 passed the corrected tree.
+The owner authorized only that tree. QA (SDV-214) and independent review
+(SDV-215) passed the same [commit](https://github.com/alexmaninblack/vision-pilot-services/commit/6f3e52a1aafd3467257b1c9a51564e03b0e048a2).
+The base passed 54 tests. The candidate and independent rerun each
+passed 66. The Coordinator returned the result to the original chat.
+
+**Limits.** The trial covers registered offline requests and draft
+publication. The six PRs are separate candidates based on `9bc39eaf`.
+Their results cannot be combined into an integrated verdict. A direct
+write conflict and a retry of the same handoff are covered by
+[offline tests](../../../tests/test_project_intake.py). Broader exception
+qualification, the autonomy rate and a new installation remain open.
+
+### Phase 1.3 specification integration
+
+**First example.** Follow SDV-205 from a saved Perception result to
+AutoSpeed counts by class. The existing [specification snapshot](../../development/engineering-checkpoint.md)
+has one historical result for VP-TC-07. Preserve it and the baseline
+review history. Use the existing PR 18 evidence without replaying the
+delivery or asking the owner to sign again.
+
+| Project tab | What a reader should be able to establish |
+| --- | --- |
+| Use Cases | Why an engineer wants to inspect a saved result and distinguish an empty scene from unavailable detections. |
+| Requirements | Which proposed diagnostic behavior depends on VP-RQ-02. Keep the published-message contract and the new counting rule distinct. |
+| Design | How full validation precedes counting, how errors propagate and why the service is unchanged. Put implementation links in their own section. |
+| Test Cases | How to exercise mixed classes, an empty scene, unavailable data and a malformed result. State expected outputs and the limits of synthetic checks. |
+| Test Results | Which exact commit and test run passed. Expose the report, log, QA, review, prior finding and PR alongside the verification scope. |
+
+**Exit check.** Starting at any tab, follow the linked records to the
+same reviewed candidate and back. Keep the Git specification revision,
+product commit and run identity visible together. A changed PR head
+must retain the old evidence without inheriting its pass. An offline
+diagnostic pass cannot mark the entire VP-TC-02 procedure as passed.
+Keep draft, merged and installed states separate. Repeat with SDV-197
+and then a new request to prove automatic updates.
 
 ### Assign the work
 
@@ -362,7 +424,7 @@ separate open item. Do not count it as a pass for this profile.
 | 1. Capture the reference | Project Agent | **Recorded above.** Preserve the starting trace, revisions and limitations. Reconcile the current working tree and installed automation before changing either. |
 | 2. Define the first executable profile | Engineering Infrastructure Engineer | **Active on the local host.** The Vision profile binds six responsibilities. The project lead covers requirements and design. Registration and refusal checks pass against local inputs. |
 | 3. Separate execution tools | Software Architect and Software Engineer | **Verified offline for the common path.** A second Python fixture exercises intake, registration and result checks. Vision retains the only product execution backend. |
-| 4. Exercise the full route | Project Agent and Verification Engineer | **In progress.** SDV-132 exercises the bounded draft route. Native stage coverage remains open. Record actual AI-DLC stages, links, base, candidate, independent QA, review, authorized draft and the single return to chat. No routine manual routing. |
+| 4. Exercise the full route | Project Agent and Verification Engineer | **Verified for delegated offline delivery.** SDV-205 reached one draft and one final reply with the owner's DCO as the only human decision. The native history ends at Requirements Analysis. |
 | 5. Exercise exceptions | Independent Reviewer | Demonstrate a finding returned for correction, stale verdict rejection, interruption recovery, duplicate delivery protection, a genuine conflict and a deferral that leaves unrelated work runnable. |
 | 6. Reproduce the result | Release & Configuration Manager | From a clean checkout restore the profile, roles, tools, evidence index and pinned dependencies with fresh local connections. Repeat the offline proof and report differences. |
 
@@ -382,7 +444,7 @@ This initial replay predates the local activation below.
 On 17 December 2026 the delivery worker and both coordinator tools loaded
 the same Vision Pilot profile, revision
 `7c7a1afe4bc861158704df2947ddf002d04c396660a7ff0f557c1ef33f60f352`.
-It identifies the configuration. The automation changes remain local.
+It identifies the configuration. Those changes were local at the time.
 The offline infrastructure checks passed 183 project and 142 Vision tests.
 The native test agent was retired. The old test and SDV-11 workspace
 bindings were removed. The worker no longer polls the completed SDV-66

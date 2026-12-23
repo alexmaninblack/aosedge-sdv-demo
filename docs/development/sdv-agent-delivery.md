@@ -18,7 +18,7 @@
 | 1. Understand the system | In progress | Given an ordinary request, identify the affected use cases, contracts, implementation, dependencies, tests and open work. Prove the result on Vision and one cross-project request. |
 | 2. Delegate decisions | In progress | Apply the policy below to one compatible request, a conflicting request and an ambiguous request. Only unresolved decisions reach the owner. |
 | 3. Execute through Paperclip and AI-DLC | In progress | The coordinator issues one assignment. Implementation, QA and independent review leave evidence on the same candidate. A lost response cannot cause duplicate work. |
-| 4. Prove autonomous delivery | Open | One new request reaches a reviewed draft PR or a verified no-change outcome, without manual routing. Record every human intervention. |
+| 4. Prove autonomous delivery | Verified for the Vision offline route | SDV-205 reached a reviewed draft with a single human DCO. The team resolved an interface choice and returned a finding for correction. See the [acceptance record](../planning/active/sdv-engineering-team.md#phase-12-acceptance). |
 | 5. Reproduce and expand | Open | Restore the board and evidence on a separate installation. Add another project without changing Vision responsibilities. Verify access separation and system-level regression coverage. |
 
 **Vision checkpoint · 15 December 2026**
@@ -29,7 +29,9 @@
 - One intervention was necessary. The first lead verdict exceeded the tool limit. A scheduled retry stalled. Codex Desktop repaired the tool and retired that inspection before execution. The worker assigned a new inspection on unchanged inputs. Engineering and QA each executed once. The owner made no routine stage decisions.
 - The result covers a local test change using simulated inputs and a fusion stub. The specification remains a draft. Production fusion, downstream expiry and hardware are unverified. No new native AI-DLC run, commit, PR, integration or deployment occurred.
 
-**Next proof.** Exercise a second compatible request without operator intervention and verify refusal on ambiguous or conflicting requests. Extend the supported path through native AI-DLC and a reviewed draft PR with actual publication authority. Keep steps 2 and 3 open until their full exit conditions hold.
+**Next proof for Vision Pilot.** Connect the reviewed SDV-205 candidate
+to the five [specification views](../planning/active/sdv-engineering-team.md#phase-13-specification-integration).
+Keep the broader conflict, interruption and cross-project checks open.
 
 ## Decision authority
 

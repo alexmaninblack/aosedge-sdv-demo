@@ -10,8 +10,9 @@ The count stops there. Validation continues through the recording.
 A truncated recording must indicate unconfirmed recovery.
 
 The historical run reached a draft after several repairs. It establishes
-the product result and the path after DCO. A fresh live request is still
-needed to demonstrate uninterrupted operation.
+the product result and the path after DCO. The later
+[AutoSpeed trial](../planning/active/sdv-engineering-team.md#phase-12-acceptance)
+demonstrated uninterrupted delivery for a new request.
 
 ## Acceptance contract
 
