@@ -23,14 +23,20 @@ from vision_execution import check, digest, read
 
 
 def proposal(pins, text, request):
-    """Select exactly three explicitly named, absent files under the registered component."""
-    handoff.admission(text)
+    """Select exactly three reviewed, absent files under the registered component."""
+    handoff.admission(text, request)
     trace = request["related"]
     component = trace["component"]
-    paths = handoff.project_scope.addition_files(text, pins["entry"], trace)
+    if change.intake.automated(request):
+        profile = change.profiles.pinned(pins)
+        check(change.profiles.component(profile, component)["entry"] == pins["entry"])
+        paths = change.intake.verified_addition(profile, request)
+    else:
+        paths = handoff.project_scope.addition_files(text, pins["entry"], trace)
     candidate.allowed(pins, paths)
     check(not {p.casefold() for p in paths}.intersection(p.casefold() for p in pins["existing"]))
-    check(all(name in request["brief"]["acceptance"] for name in paths))
+    if not change.intake.automated(request):
+        check(all(name in request["brief"]["acceptance"] for name in paths))
     module, test, doc = paths
     return dict(
         component=component,
@@ -53,6 +59,10 @@ def proposal(pins, text, request):
 
 
 def verify_native(scope):
+    if stages.plan(scope)[0] == "-":
+        import project_questions
+
+        return project_questions.capture(scope)
     stage, next_stage, qid, thread, record = stages.native_gate(scope)
     check(stage == workflow.STAGE and next_stage == "user-stories")
     events = stages.events(scope)
@@ -137,6 +147,8 @@ def pause(run):
         state=digest((scope / "aidlc-state.md").read_bytes()),
         native=before["native"],
     )
+    if before["review"].get("kind") == "delegated-clarification":
+        proof["clarification"] = before["review"]
     handoff.parked(scope, proof)
     run.host.audit(scope.name, "Parked without owner decision")
     return run.save(run.native / "parked.json", proof), before["review"]
@@ -176,7 +188,8 @@ def authority(run):
         check(owner["id"] in run.message["body"] and owner["createdAt"] < run.message["createdAt"])
         check(run.message["body"].split("\n\n")[0] == run.text.split("\n\n")[0])
     check(len({run.cfg[k] for k in ("agent", "lead", "engineer", "qa", "reviewer")}) == 5)
-    check(run.request["brief"]["replyLanguage"] == "English")
+    if not change.intake.automated(run.request):
+        check(run.request["brief"]["replyLanguage"] == "English")
     return proposal(run.pins, run.text, run.request)
 
 
@@ -206,6 +219,9 @@ def coordinator(run, task, selected, report, design, review, previous):
         },
         mission="Assess only the technical readiness of the separate offline addition, using the "
         "registered scope, actual validator, trace and review. Address each advisory finding. "
+        "The original request is available in your chat at requestReference. Check any disputed "
+        "paraphrase against it. Earlier review findings are challenges, never new owner mandates. "
+        "Keep delegated technical choices separate from owner approvals. "
         "Are the original behavior, measurable checks and design sufficient for offline engineering? "
         "Describe any concrete technical gaps. This is a technical assessment only. Do not approve "
         "a native gate, answer for the owner, claim test success, grant DCO or publish anything.",
@@ -220,23 +236,19 @@ def coordinator(run, task, selected, report, design, review, previous):
     return result
 
 
-def technical(run, task, selected, park, review):
-    folder = run.scope / "inception" / workflow.STAGE
-    inputs = run.ws / "inputs" / task["identifier"].lower()
-    check((inputs / "coordinator.md").read_text() == task["description"])
-    check(all((inputs / "source" / k).read_text() == v for k, v in run.files.items()))
-    requirement = (folder / "requirements.md").read_text()
-    report = publish(
-        run,
-        "requirements-analysis",
-        "Native requirements and independent review",
-        "## Native analysis · paused\n\nThe native review remains on record. No owner approval was "
-        "recorded. Technical decisions appear separately in the delegated design.\n\n"
-        + requirement
-        + "\n\n---\n\n"
-        + review["body"],
+def returned_design(reviews, proof, decision):
+    """Bind the preceding rejections without turning either into an approval."""
+    return dict(
+        kind="returned-design",
+        findings=reviews,
+        proof=change.fingerprint(proof),
+        decision=change.fingerprint(decision),
     )
-    evidence = dict(
+
+
+def design_inputs(run, task, selected, requirement, review):
+    """Preserve the exact inputs to a design that predates owner-source attribution."""
+    return dict(
         assignment=task["description"],
         scope=selected,
         trace=run.request["related"],
@@ -250,8 +262,95 @@ def technical(run, task, selected, park, review):
             for k in ("common/vision_common/protocol.py", "tests/fixtures.py", run.pins["entry"])
         },
     )
+
+
+def with_source(evidence, message, original, delegated):
+    """Keep the original intent distinct from an agent's expanded acceptance examples."""
+    return dict(
+        evidence,
+        originalRequest=dict(messageId=message, text=original),
+        interpretation=(
+            "The original request is primary evidence of intent. The English assignment is a "
+            "Coordinator paraphrase. Preserve every requested outcome, test and scope limit. "
+            "Do not turn wording added by an agent into a new owner restriction. Reconcile "
+            "each review finding against the original. Distinguish the requested behavior "
+            "on supported input from validation of unsupported input. No new permissions. "
+            "Report any real conflict with the original, existing contracts or risk limits."
+        ),
+        decisionSource=(
+            "The requirement and findings are a reviewed Paperclip technical decision. "
+            "Apply it within scope. The native question remains unanswered. A reviewer "
+            "may challenge any decision with evidence. A reviewer cannot make a new "
+            "owner requirement by calling a technical question an owner decision."
+            if delegated
+            else "Native requirements and independent review."
+        ),
+    )
+
+
+def technical(run, task, selected, park, review):
+    returned = getattr(run, "design_return", None)
+    folder = run.scope / "inception" / workflow.STAGE
+    inputs = run.ws / "inputs" / task["identifier"].lower()
+    check((inputs / "coordinator.md").read_text() == task["description"])
+    check(all((inputs / "source" / k).read_text() == v for k, v in run.files.items()))
+    if "clarification" in park:
+        import project_questions
+
+        review = project_questions.decide(run, task, selected, park, review, verify=bool(returned))
+        if returned:
+            earlier, receipts = roles.design(
+                run, design_inputs(run, task, selected, review["requirement"], review), verify=True
+            )
+            check(returned == returned_design(earlier, receipts, review))
+        handoff.parked(run.scope, park)
+        requirement = review["requirement"]
+        title = "Technical clarification and delegated requirements"
+        heading = (
+            "## Native question preserved without an owner answer\n\n"
+            "Native analysis stopped before review. The architect and product agent "
+            "resolved the technical question in Paperclip. The independent product lead "
+            "reviewed their requirements. No native approval or signature was granted.\n\n"
+        )
+    else:
+        requirement = (folder / "requirements.md").read_text()
+        title = "Native requirements and independent review"
+        heading = (
+            "## Native analysis · paused\n\nThe native review remains on record. No owner approval was "
+            "recorded. Technical decisions appear separately in the delegated design.\n\n"
+        )
+    report = publish(
+        run,
+        "requirements-analysis",
+        title,
+        heading + requirement + "\n\n---\n\n" + review["body"],
+    )
+    evidence = with_source(
+        design_inputs(run, task, selected, requirement, review),
+        run.original["id"],
+        run.text,
+        "clarification" in park,
+    )
+    if returned:
+        evidence["earlier"].append(returned)
+    revision = getattr(run, "refinement", None)
+    revised = None
     for _ in range(2):
-        design, proof = roles.design(run, evidence)
+        if revision:
+            check(returned and "clarification" in park)
+            prior, receipts = roles.design(run, evidence, verify=True, correct=True)
+            check(change.fingerprint(receipts) == revision)
+            design, proof = roles.revise(run, evidence, prior, receipts)
+            revision = None
+        else:
+            design, proof = roles.design(run, evidence, correct="clarification" in park)
+        if "revised-requirements" in design:
+            check("clarification" in park)
+            review = dict(review, requirement=design["revised-requirements"], body=design["review"])
+            evidence.update(requirement=review["requirement"], findings=review["body"])
+            revised = review["requirement"]
+        elif revised:
+            design = {"revised-requirements": revised, **design}
         handoff.parked(run.scope, park)
         verdict = coordinator(run, task, selected, report, design, review, evidence["earlier"])
         if (
@@ -270,11 +369,18 @@ def technical(run, task, selected, park, review):
     )
     decision = "\n\n".join(v for k, v in verdict["answers"].items() if k != "assessment")
     note = (
-        "## Technical decision\n\n[Coordinator assessment](/SDV/issues/"
+        (
+            "## Current requirements\n\nThe reviewed technical revision below supersedes "
+            "the initial delegated summaries. The original owner request and native history "
+            "remain unchanged.\n\n"
+            if "revised-requirements" in design
+            else ""
+        )
+        + "## Technical decision\n\n[Coordinator assessment](/SDV/issues/"
         + verdict["identifier"]
         + "#comment-"
         + verdict["comment"]
-        + ") · [Native analysis](/SDV/issues/"
+        + ") · [Requirements evidence](/SDV/issues/"
         + task["identifier"]
         + "#document-requirements-analysis)\n\n"
         + decision
@@ -282,7 +388,14 @@ def technical(run, task, selected, park, review):
         "the parked native intent. No native approval, DCO or release is recorded.\n\n" + details
     )
     doc = publish(run, "delegated-design", "Delegated engineering decisions and design", note)
-    return dict(design=proof, coordinator=verdict, requirement=report, document=doc), design
+    routing = dict(design=proof, coordinator=verdict, requirement=report, document=doc)
+    if returned:
+        routing["priorDesign"] = returned
+    if "clarification" in park:
+        routing["clarification"] = read(run.native / "clarification/decision.json")
+        if "revised-requirements" in design:
+            routing["revisedRequirements"] = design["revised-requirements"]
+    return routing, design
 
 
 def registration(run, task, selected, design, routing):
@@ -317,8 +430,11 @@ def registration(run, task, selected, design, routing):
         "Document the user story, requirement, design, implementation, test steps, expected results, "
         "recovery and limitations in English. Trace " + trace + "."
     )
-    native = (run.scope / "inception" / workflow.STAGE / "requirements.md").read_text()
-    table = "\n".join(line for line in native.splitlines() if line.startswith("|"))
+    if "clarification" in routing:
+        table = routing.get("revisedRequirements", routing["clarification"]["requirement"])
+    else:
+        native = (run.scope / "inception" / workflow.STAGE / "requirements.md").read_text()
+        table = "\n".join(line for line in native.splitlines() if line.startswith("|"))
     check(len(table) <= 12500)
     acceptance = "\n\n".join(
         [
@@ -341,7 +457,7 @@ def registration(run, task, selected, design, routing):
         originRun=run.request["run"],
         request=run.message["body"],
         authorization=run.original["id"],
-        replyLanguage="English",
+        replyLanguage=brief["replyLanguage"],
         route="offline-addition",
         limit="draft",
         draftAuthorized=True,
@@ -432,12 +548,12 @@ def prepare(run, record, bound):
     verified_documents(run, record)
     check(not board.call(run.ipath + "/interactions"))
     handoff.parked(run.scope, record["park"])
-    task = board.call(run.ipath)
-    check(
-        not task.get("executionRunId")
-        and not task.get("checkoutRunId")
-        and not task.get("activeRecoveryAction")
-    )
+    import project_recovery
+
+    def available():
+        return project_recovery.idle(host, board, cfg, board.call(run.ipath), folder)
+
+    task = handoff.wait(available)
     monitor.schedule(host, board, task, folder, delegated=True)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     run.save(root / "scope.json", scope)
@@ -471,6 +587,14 @@ def prepare(run, record, bound):
             run.draft,
             precommit_only=True,
         )
+        if state == "engineering" and any(folder.glob("route-notice-reserved-*.json")):
+            project_recovery.queue(
+                host,
+                folder,
+                "resumed",
+                "The offline handoff resumed from the accepted design. Engineering is in progress. "
+                "The original request and reviews remain in effect. No owner decision was recorded.",
+            )
         if state != prior:
             host.audit(task["identifier"], state)
             prior = state
@@ -513,7 +637,33 @@ def deliver(run):
     task = run.board.call(run.ipath)
     selected = authority(run)
     parked, review = pause(run)
+    if "clarification" in parked:
+        import project_recovery
+
+        project_recovery.queue(
+            run.host,
+            run.folder,
+            "clarification",
+            "Native Requirements Analysis paused with a technical question. The original owner "
+            "request and project review are preserved. The architect, product agent and independent "
+            "reviewer are checking it separately. No owner action is needed at this point.",
+        )
     routing, design = technical(run, task, selected, parked, review)
+    if "clarification" in parked:
+        project_recovery.queue(
+            run.host,
+            run.folder,
+            "reviewed",
+            "The team resolved the technical question. See [the decision and review]("
+            + "/SDV/issues/"
+            + task["identifier"]
+            + (
+                "#document-delegated-design). "
+                if "revisedRequirements" in routing
+                else "#document-requirements-analysis). "
+            )
+            + "Engineering and offline checks follow. DCO is still required before a commit.",
+        )
     doc, bound = registration(run, task, selected, design, routing)
     record = dict(
         routing,

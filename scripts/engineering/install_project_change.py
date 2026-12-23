@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 TOOL_MODULES = (
     "project_change.py",
     "project_scope.py",
+    "project_intake.py",
     "project_profile.py",
     "project_python.py",
 )
@@ -243,6 +244,8 @@ def configure(root, evidence, project_name):
         "project_delegated",
         "project_handoff",
         "project_roles",
+        "project_questions",
+        "project_recovery",
         "project_transfer",
         "project_feedback",
         "project_resolution",
@@ -252,6 +255,7 @@ def configure(root, evidence, project_name):
         "vision_relay",
         "project_change",
         "project_scope",
+        "project_intake",
         "project_profile",
         "project_python",
         "project_sources",

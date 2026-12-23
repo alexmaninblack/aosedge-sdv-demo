@@ -1,0 +1,671 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 EPAM Systems, Inc.
+# SPDX-License-Identifier: MIT
+"""Recover a verified question stop. Do not retry an uncertain native or publication action."""
+
+import fcntl
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import subprocess
+import sys
+from uuid import UUID, uuid5
+
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parent
+    sys.path[:0] = [str(here / "release/scripts/engineering"), str(here)]
+
+import project_change as change
+import project_finish as finish
+import project_questions as questions
+import project_transfer as transfer
+import vision_recheck as monitor
+import vision_workflow as workflow
+from vision_execution import check, read
+
+ISSUES = "/api/issues/"
+INTERRUPTED = "Inspect interrupted native transfer before resuming"
+
+
+def notice(host, board, cfg, task, folder, event, details):
+    """Send an attributable, idempotent automation event only to the owner's coordinator."""
+    path = ISSUES + cfg["chat"]
+    check(task["originIssueId"] == cfg["chat"] and task["createdByAgentId"] == cfg["agent"])
+    check(task["companyId"] == cfg["company"] and task["projectId"] == cfg["project"])
+    check(task["id"] == folder.name and task["assigneeAgentId"] == cfg["lead"])
+    chat = board.call(path)
+    check(
+        chat["companyId"] == cfg["company"]
+        and chat["conversationUserId"] == cfg["owner"] == board.user
+    )
+    check(chat["conversationAgentId"] == chat["assigneeAgentId"] == cfg["agent"])
+    ticket = str(uuid5(UUID(task["id"]), "technical-routing-" + event))
+    dest = folder / ("chat-" + ticket + ".json")
+    label = task["identifier"]
+    body = (
+        f"Vision delivery automation · [{label}](/SDV/issues/{label})\n\n"
+        + details
+        + "\n\nCoordinator, acknowledge this status in English in this chat. Keep the task link. "
+        "Status only. Do not start work, answer a gate or request a routine approval."
+    )
+    if dest.exists():
+        check(read(dest)["body"] == change.fingerprint(body))
+        return True
+    comments = board.call(path + "/comments")
+    found = [m for m in comments if m.get("clientRequestId") == ticket]
+    if not found:
+        if chat.get("executionRunId") or chat.get("conversationState") != "waiting":
+            return False
+        msg = board.call(path + "/comments", "POST", dict(body=body, clientRequestId=ticket))
+    else:
+        (msg,) = found
+    check(
+        msg["authorUserId"] == board.user
+        and msg["body"] == body
+        and not msg.get("deletedAt")
+        and msg["issueId"] == cfg["chat"]
+    )
+    finish.save(host, dest, dict(comment=msg["id"], ticket=ticket, body=change.fingerprint(body)))
+    return True
+
+
+def pending(host, board, cfg, task, folder):
+    """Retain the original notice until the chat is free. Never consume a decision."""
+    for file in sorted(folder.glob("route-notice-*.json")):
+        event = read(file)
+        if not (folder / ("sent-" + file.name)).exists():
+            if notice(host, board, cfg, task, folder, event["id"], event["details"]):
+                finish.save(host, folder / ("sent-" + file.name), event)
+            else:
+                return
+
+
+def queue(host, folder, event, text):
+    finish.save(host, folder / ("route-notice-" + event + ".json"), dict(id=event, details=text))
+
+
+def stopped(pid):
+    check(type(pid) is int and pid > 1)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    raise ValueError("An earlier process may still be running")
+
+
+def eligibility(task, cfg, action):
+    check(task["assigneeAgentId"] == cfg["lead"] and not task.get("blockedBy"))
+    check(
+        not any(
+            task.get(k)
+            for k in ("executionRunId", "checkoutRunId", "executionPolicy", "executionState")
+        )
+    )
+    if task["status"] in ("blocked", "backlog") and not action:
+        return
+    check(task["status"] == "in_progress" and action and action["status"] == "active")
+    check(action["kind"] == action["cause"] == "deliberate_wait_without_target")
+    check(
+        action["ownerAgentId"] == action["returnOwnerAgentId"] == cfg["lead"]
+        and action["sourceIssueId"] == task["id"]
+        and not action.get("recoveryIssueId")
+    )
+    check(action["evidence"]["latestRunStatus"] == "succeeded")
+
+
+def review_stop(run, task, selected, park):
+    """Only reopen a fully returned legacy design missing the original user evidence."""
+    root = run.native
+    transfer.handoff.parked(run.scope, park)
+    check("clarification" in park and not any(root.glob("assessment-*")))
+    check(
+        not any((root / k).exists() for k in ("binding.json", "transfer.json", "reservation.json"))
+    )
+    check({d.name for d in (root / "documents").iterdir()} == {"requirements-analysis"})
+    check(not any(root.glob("refinement-*")))
+    cycles = 2 if (run.folder / "native-intake/recovery/verified.json").exists() else 1
+    check(len(list((root / "roles").iterdir())) == cycles * 2 * len(transfer.roles.ROLES))
+    decision = questions.decide(run, task, selected, park, park["clarification"], verify=True)
+    evidence = transfer.design_inputs(run, task, selected, decision["requirement"], decision)
+    reviews, proof = transfer.roles.design(run, evidence, verify=True)
+    check(
+        not {r["session"] for r in proof.values()}.intersection(
+            r["session"] for r in decision["proof"]
+        )
+    )
+    return transfer.returned_design(reviews, proof, decision)
+
+
+def verify(host, board, cfg, task, folder):
+    """Verify the original authority, lead pass, source and audit before any recovery write."""
+    uid = folder.name
+    check(task["id"] == uid and folder.resolve() == folder and task["projectId"] == cfg["project"])
+    hold = read(folder / "hold.json")
+    check(
+        hold["reason"] == INTERRUPTED
+        and read(folder / "progress.json")["state"] == "native_transfer"
+    )
+    check(
+        not any(
+            (folder / f).exists()
+            for f in ("delegated.json", "checkpoint.json", "intent.json", "unsigned", "signed")
+        )
+    )
+    check(not board.call(ISSUES + uid + "/interactions"))
+    directory = folder / "native-intake"
+    request = read(folder / "request.json")
+    check(directory.resolve() == directory and read(directory / "incoming.json") == request)
+    check(change.intake.transfer(request))
+    original = read(directory / "process.json")
+    check(original["message"] == request["message"])
+    stopped(original["pid"])
+    base = folder / "native-history" / str(UUID(request["message"]))
+    check(base.resolve() == base)
+    stopped(read(base / "process.json")["pid"])
+    check((base / "native.md").read_text().strip())
+    route = read(host.HERE / "decision-route.json")
+    scope = workflow.current(Path(route["scope"]).parents[4])
+    intent = read(base / "intent.json")
+    check(intent["intent"] == scope.name and intent["task"] == task["identifier"])
+    paused = (base / "before.json").exists()
+    proof = read(base / "parked.json") if paused else questions.capture(scope)
+    project = board.call("/api/projects/" + cfg["project"])
+    draft = read(host.ROOT / "paperclip/agent-tools/sdv-coordinator/evidence.json")["draft"]
+    observed = task
+    action = task.get("activeRecoveryAction")
+    if task["status"] == "in_review" and (directory / "recovery/verified.json").exists():
+        observed = workflow.monitored_parent(host, board, task, folder)
+    else:
+        eligibility(task, cfg, action)
+        if action:
+            run = workflow.dispatch.heartbeat(board, action["evidence"]["latestRunId"])
+            check(
+                run["issueId"] == uid
+                and run["agentId"] == cfg["lead"]
+                and run["status"] == "succeeded"
+            )
+    check(workflow.verified(board, cfg, draft, project, observed, observing=True) == request)
+    pins, files = workflow.sources(host, cfg, draft, project, request["related"]["component"])
+    check(pins == read(folder / "pins.json") and intent["source"] == pins["main"])
+    check(workflow.brief(task, draft, request, pins, files) == read(folder / "briefing.json"))
+    lead = read(folder / "lead.json")
+    check(lead["decision"] == "pass" and lead["agent"] == cfg["lead"] and lead["role"] == "lead")
+    child = board.call(ISSUES + lead["task"])
+    check(
+        child["status"] == "done"
+        and child["parentId"] == uid
+        and child["assigneeAgentId"] == cfg["lead"]
+    )
+    selection = transfer.proposal(pins, request["text"], request)
+    extra = {}
+    if paused:
+        check(change.intake.automated(request))
+        run = SimpleNamespace(
+            native=base,
+            folder=folder,
+            ws=Path(route["scope"]).parents[4],
+            scope=scope,
+            host=host,
+            save=None,
+            request=request,
+            files=files,
+            pins=pins,
+            lead=lead,
+        )
+        extra["designReturn"] = review_stop(run, task, selection, proof)
+        prior = directory / "recovery"
+        if (prior / "verified.json").exists():
+            launched = read(prior / "process.json")
+            check(launched["message"] == request["message"])
+            stopped(launched["pid"])
+            pin = read(prior / "verified.json")
+            check(pin["designReturn"] == extra["designReturn"])
+            check(
+                pin["request"] == change.fingerprint(request)
+                and pin["stop"] == change.fingerprint(proof)
+            )
+            check(read(prior / "previous-hold.json") == pin["previous"])
+            check(task["status"] == "in_review" and not action)
+            decision = read(base / "clarification/decision.json")
+            evidence = transfer.with_source(
+                transfer.design_inputs(run, task, selection, decision["requirement"], decision),
+                request["message"],
+                request["text"],
+                True,
+            )
+            evidence["earlier"].append(pin["designReturn"])
+            reviews, receipts = transfer.roles.design(run, evidence, verify=True)
+            extra["refinement"] = change.fingerprint(receipts)
+            check(len(reviews) == 2)
+    return dict(
+        parent=uid,
+        request=change.fingerprint(request),
+        previous=hold,
+        message=request["message"],
+        lead=change.fingerprint(lead),
+        intent=intent,
+        selection=selection,
+        stop=change.fingerprint(proof),
+        question=proof["clarification"]["question"] if paused else proof["question"],
+        **extra,
+    )
+
+
+def obsolete(board, cfg, task):
+    """Match only a pending repair for a cancelled action superseded by this monitor."""
+    uid, run_id = task["id"], task.get("executionRunId")
+    if (
+        not run_id
+        or task["status"] != "in_review"
+        or task.get("checkoutRunId")
+        or task.get("activeRecoveryAction")
+        or task.get("blockedBy")
+        or task.get("assigneeAgentId") != cfg["lead"]
+        or task["companyId"] != cfg["company"]
+        or task["projectId"] != cfg["project"]
+        or ((task.get("executionState") or {}).get("monitor") or {}).get("status") != "scheduled"
+    ):
+        return None
+    endpoint = "/api/heartbeat-runs/"
+    retry = board.call(endpoint + str(UUID(run_id)))
+    ctx = retry.get("contextSnapshot") or {}
+    kind = "issue_disposition_repair"
+    source = ctx.get("dispositionRepairSourceRunId")
+    action = ctx.get("recoveryActionId")
+
+    def matches(run, expected):
+        return (
+            run.get("id") == expected
+            and run.get("issueId") == uid
+            and run.get("companyId") == cfg["company"]
+            and run.get("agentId") == cfg["lead"]
+        )
+
+    if not (
+        matches(retry, run_id)
+        and retry.get("status") == "scheduled_retry"
+        and retry.get("invocationSource") == "automation"
+        and retry.get("triggerDetail") == "system"
+        and retry.get("scheduledRetryReason") == ctx.get("retryReason") == kind
+        and not retry.get("startedAt")
+        and not retry.get("finishedAt")
+        and ctx.get("issueId") == uid
+        and source
+        and action
+        and ctx.get("retryOfRunId") == source
+    ):
+        return None
+    original = board.call(endpoint + str(UUID(source)))
+    snapshot = original.get("contextSnapshot") or {}
+    if not (
+        matches(original, source)
+        and original.get("status") == "succeeded"
+        and snapshot.get("recoveryActionId") == action
+        and snapshot.get("wakeReason") == kind
+    ):
+        return None
+    for event in board.call(ISSUES + uid + "/activity"):
+        data = event.get("details") or {}
+        if (
+            event["action"] == "issue.recovery_action_resolved"
+            and event.get("entityType") == "issue"
+            and event.get("entityId") == uid
+            and event.get("companyId") == cfg["company"]
+            and data.get("outcome") == "cancelled"
+            and data.get("recoveryActionId") == action
+            and "scheduled monitor" in (data.get("resolutionNote") or "")
+            and event["createdAt"] > retry["createdAt"]
+        ):
+            return dict(
+                parent=uid, run=run_id, source=source, action=action, resolved=event["createdAt"]
+            )
+    return None
+
+
+def cancellation_receipt(board, cfg, task, folder):
+    """Prove that the only block came from retiring our own unstarted repair."""
+    uid = folder.name
+    check(
+        task["id"] == uid
+        and task["companyId"] == cfg["company"]
+        and task["projectId"] == cfg["project"]
+    )
+    check(board.user == cfg["owner"] and task["assigneeAgentId"] == cfg["lead"])
+    check(
+        task["status"] == "blocked"
+        and not any(
+            task.get(k)
+            for k in (
+                "blockedBy",
+                "activeRecoveryAction",
+                "checkoutRunId",
+                "executionRunId",
+                "assigneeUserId",
+            )
+        )
+    )
+    path = ISSUES + uid
+    check(not board.call(path + "/interactions"))
+    check(not (folder / "delegated.json").exists())
+    policy = task["executionPolicy"]
+    scheduled = monitor.offline_monitor(folder)
+    live = policy["monitor"]
+    state = task["executionState"]
+    check(scheduled["externalRef"] == uid and live["externalRef"] in ("[redacted]", uid))
+    check(
+        not policy.get("stages")
+        and all(live.get(k) == v for k, v in scheduled.items() if k != "externalRef")
+    )
+    check(
+        state["status"] == "idle"
+        and state["monitor"]["status"] == "scheduled"
+        and state["monitor"]["nextCheckAt"] == scheduled["nextCheckAt"]
+        and not state["monitor"].get("attemptCount")
+    )
+    history = board.call(path + "/recovery-actions")
+    check(not history.get("active"))
+    (action,) = history["actions"]
+    data = action["evidence"]
+    rid = str(UUID(data["runId"]))
+    check(
+        action["kind"] == "active_run_watchdog"
+        and action["status"] == "resolved"
+        and action["cause"] == "legacy_execution_requires_reconciliation"
+        and action["sourceIssueId"] == uid
+        and action["outcome"] == "blocked"
+        and action["returnOwnerAgentId"] == cfg["lead"]
+        and data["originalFailureCode"] == "cancelled"
+    )
+    check(
+        data["legacyCancellationBlock"]
+        == dict(runId=rid, statusVersion=task["statusVersion"], previousStatus="in_review")
+    )
+    auto = data["automaticRecovery"]
+    check(
+        auto["runId"] == rid
+        and auto["policy"] == "preserve_without_replay_v1"
+        and auto["replay"] == "blocked"
+    )
+    ticket = "retire-legacy-" + rid
+    proof = read(folder / (ticket + "-proof.json"))
+    check(
+        proof["parent"] == uid
+        and proof["run"] == rid
+        and read(folder / (ticket + "-result.json")) == dict(**proof, status="cancelled")
+    )
+    runpath = "/api/heartbeat-runs/" + rid
+    run = board.call(runpath)
+    check(
+        run["id"] == rid
+        and run["issueId"] == uid
+        and run["agentId"] == cfg["lead"]
+        and run["companyId"] == cfg["company"]
+    )
+    check(
+        run["status"] == "cancelled"
+        and run["runtimeMode"] == "legacy"
+        and run["finishedAt"]
+        and not any(
+            run.get(k)
+            for k in (
+                "startedAt",
+                "processPid",
+                "processGroupId",
+                "processStartedAt",
+                "sessionIdAfter",
+                "usageJson",
+                "nativeSessionId",
+            )
+        )
+    )
+    check(run["resultJson"]["cancelledByUserId"] == board.user)
+    events = board.call(runpath + "/events")
+    check(
+        run["nextEventSeq"] == 3
+        and [(e["seq"], e["eventType"]) for e in events] == [(1, "lifecycle"), (2, "lifecycle")]
+        and events[0]["message"] == "run cancelled"
+    )
+    event = board.call(path + "/activity")[0]
+    check(
+        event["action"] == "issue.execution_recovery_settled"
+        and event["actorType"] == "system"
+        and event["entityId"] == uid
+        and event["runId"] == rid
+        and event["details"]["recoveryActionId"] == action["id"]
+    )
+    return dict(
+        parent=uid,
+        run=rid,
+        action=str(UUID(action["id"])),
+        version=task["statusVersion"],
+        monitor=scheduled,
+    )
+
+
+def restore_monitor(host, board, cfg, task, folder):
+    """Restore only the prior review path. Do not retry the cancelled provider."""
+    proof = cancellation_receipt(board, cfg, task, folder)
+    ticket = "restore-monitor-" + proof["action"]
+    path = ISSUES + folder.name
+    finish.save(host, folder / (ticket + "-proof.json"), proof)
+    check(cancellation_receipt(board, cfg, board.call(path), folder) == proof)
+    host.vd.journal(folder, ticket, "started")
+    board.call(
+        path, "PATCH", dict(status="in_review", executionPolicy=dict(monitor=proof["monitor"]))
+    )
+    restored = board.call(path)
+    check(restored["status"] == "in_review" and not restored.get("activeRecoveryAction"))
+    workflow.monitored_parent(host, board, restored, folder)
+    finish.save(
+        host,
+        folder / (ticket + "-result.json"),
+        dict(run=proof["run"], status="in_review", replay=False),
+    )
+    host.audit(
+        task["identifier"],
+        "Original review monitor restored without replaying the cancelled repair",
+    )
+
+
+def idle(host, board, cfg, task, folder):
+    """Wait for actual work. Reconcile only the cancelled repair of a monitored parent."""
+    action = task.get("activeRecoveryAction") or {}
+    if (
+        action.get("kind") == "active_run_watchdog"
+        and action.get("cause") == "legacy_execution_requires_reconciliation"
+        and action.get("sourceIssueId") == task["id"] == folder.name
+        and task["status"] in ("in_review", "blocked")
+    ):
+        # The Board publishes the watchdog before its final cancellation receipt.
+        # Let the bounded caller poll. Only a settled block can authorize restoration.
+        rid = str(UUID(action["evidence"]["runId"]))
+        path = folder / ("retire-legacy-" + rid + "-result.json")
+        if path.is_file() and path.resolve() == path:
+            receipt = read(path)
+            check(receipt["parent"] == task["id"] and receipt["run"] == rid)
+            check(receipt["status"] == "cancelled")
+            return None
+    if task["status"] == "blocked" and any(folder.glob("retire-legacy-*-result.json")):
+        restore_monitor(host, board, cfg, task, folder)
+        return None
+    if not task.get("executionRunId") and not task.get("checkoutRunId"):
+        check(not task.get("activeRecoveryAction"))
+        return task
+    if task["id"] != folder.name or not (folder / "native-intake/recovery/verified.json").is_file():
+        return None
+    proof = obsolete(board, cfg, task)
+    if not proof:
+        return None
+    workflow.monitored_parent(host, board, task, folder)
+    check(
+        board.user == cfg["owner"]
+        and read(folder / "native-intake/recovery/verified.json")["parent"] == folder.name
+    )
+    path = "/api/heartbeat-runs/" + proof["run"]
+    mode = board.call(path).get("runtimeMode")
+    check(mode in ("legacy", "native"), "Unknown retry runtime")
+    ticket = "retire-" + mode + "-" + proof["run"]
+    if (folder / (ticket + ".json")).exists():
+        return None
+    fresh = board.call(ISSUES + folder.name)
+    if obsolete(board, cfg, fresh) != proof:
+        return None
+    workflow.monitored_parent(host, board, fresh, folder)
+    check(not board.call(ISSUES + folder.name + "/interactions"))
+    final = board.call(path)
+    if (
+        final.get("runtimeMode") != mode
+        or final["status"] != "scheduled_retry"
+        or final.get("startedAt")
+    ):
+        return None
+    finish.save(host, folder / (ticket + "-proof.json"), proof)
+    host.vd.journal(folder, ticket, "started")
+    # Correlated Stop is native-only. Legacy runs use the Board's ordinary Stop.
+    body = (
+        dict(cancellationRequestId=str(uuid5(UUID(proof["run"]), ticket)))
+        if mode == "native"
+        else {}
+    )
+    board.call(path + "/cancel", "POST", body)
+    check(board.call(path)["status"] == "cancelled")
+    finish.save(host, folder / (ticket + "-result.json"), dict(**proof, status="cancelled"))
+    host.audit(task["identifier"], "Retired scheduled repair for a superseded recovery action")
+    return None
+
+
+def reserved(host, board, cfg, task, folder, directory, native, apply):
+    """Resume a sealed handoff under the same reservation, never from native intake."""
+    request = read(folder / "request.json")
+    msg = request["message"]
+    check(directory.resolve() == directory and native.resolve() == native)
+    check(read(directory / "incoming.json") == request and change.intake.transfer(request))
+    check(task["id"] == folder.name and task["assigneeAgentId"] == cfg["lead"])
+    check(task["companyId"] == cfg["company"] and task["projectId"] == cfg["project"])
+    if task["status"] == "blocked":
+        proof = cancellation_receipt(board, cfg, task, folder)
+        output = directory / ("continuation-" + proof["action"])
+    else:
+        check(task["status"] == "in_review" and not task.get("activeRecoveryAction"))
+        workflow.monitored_parent(host, board, task, folder)
+        output = directory / "continuation"
+    check(not board.call(ISSUES + folder.name + "/interactions"))
+    check(not (folder / "checkpoint.json").exists() and not (native / "released.json").exists())
+    for attempt in (
+        directory,
+        directory / "recovery",
+        directory / "refinement",
+        *directory.glob("continuation*"),
+    ):
+        check(attempt.resolve() == attempt)
+        if (attempt / "start.json").exists():
+            last = read(attempt / "process.json")
+            check(last["message"] == msg)
+            stopped(last["pid"])
+    receipt = read(native / "reservation.json")
+    record = read(native / "transfer.json")
+    bound = read(native / "binding.json")
+    check(receipt["parent"] == task["id"] and receipt["message"] == msg == bound["source"])
+    check(record["registration"] == change.fingerprint(bound))
+    check(bound["inputs"] == change.fingerprint(read(folder / "pins.json")))
+    check(
+        not (
+            transfer.delegated.location(host, bound["scope"]["clientRequestId"]) / "dco.json"
+        ).exists()
+    )
+    scope = workflow.current(Path(read(host.HERE / "decision-route.json")["scope"]).parents[4])
+    check(receipt["intent"] == scope.name)
+    transfer.handoff.parked(scope, record["park"])
+    check(not (output / "start.json").exists(), "Inspect the continuation before another attempt")
+    if not apply:
+        return "Verified reserved handoff for " + task["identifier"]
+    check(output.resolve() == output)
+    output.mkdir(mode=0o700, exist_ok=True)
+    finish.save(
+        host,
+        output / "verified.json",
+        dict(parent=folder.name, message=msg, registration=record["registration"]),
+    )
+    launch(host, directory, output, msg)
+    return "Resuming " + task["identifier"] + " at the verified offline handoff"
+
+
+def recover(host, board, cfg, task, folder, apply):
+    """Operator-authorized recovery has one journal and a separate process receipt."""
+    directory = folder / "native-intake"
+    recovery = directory / "recovery"
+    check(recovery.resolve() == recovery)
+    if (recovery / "process.json").is_file() and not (folder / "hold.json").exists():
+        check(read(recovery / "verified.json")["parent"] == task["id"])
+        return "Already handed off"
+    native = folder / "native-history" / str(UUID(read(folder / "request.json")["message"]))
+    flag = folder / "hold.json"
+    if (
+        flag.exists()
+        and (native / "reservation.json").is_file()
+        and flag.samefile(native / "reservation.json")
+    ):
+        return reserved(host, board, cfg, task, folder, directory, native, apply)
+    pin = verify(host, board, cfg, task, folder)
+    if "refinement" in pin:
+        recovery = directory / "refinement"
+        check(recovery.resolve() == recovery and not recovery.exists())
+    if not apply:
+        return "Verified " + task["identifier"] + " saved question " + pin["question"]
+    recovery.mkdir(mode=0o700, exist_ok=True)
+    finish.save(host, recovery / "verified.json", pin)
+    check(
+        not (recovery / "start.json").exists(),
+        "Inspect the original recovery. Do not duplicate it.",
+    )
+    if task["status"] != "in_review":
+        monitor.schedule(host, board, task, folder, delegated=True, restoring=True)
+    task = board.call(ISSUES + task["id"])
+    check(task["status"] == "in_review" and not task.get("activeRecoveryAction"))
+    workflow.monitored_parent(host, board, task, folder)
+    check(read(folder / "hold.json") == pin["previous"])
+    finish.save(host, recovery / "previous-hold.json", pin["previous"])
+    launch(host, directory, recovery, pin["message"])
+    check(read(folder / "hold.json") == pin["previous"])
+    (folder / "hold.json").unlink()
+    return "Resuming " + task["identifier"] + " from its original question"
+
+
+def launch(host, directory, recovery, message):
+    host.vd.journal(recovery, "start", "started")
+    with (recovery / "driver.log").open("xb") as log:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-IB",
+                "-u",
+                str(host.HERE / "project_handoff.py"),
+                host.HERE,
+                directory,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    finish.save(host, recovery / "process.json", dict(pid=proc.pid, message=message))
+
+
+def main(uid, apply):
+    import host
+
+    os.umask(0o077)
+    host.installed()
+    check(Path(__file__).resolve().parent == host.HERE)
+    cfg = read(host.HERE / "execution.json")
+    board = host.vd.Board(host.ROOT / "credentials/first-owner.json")
+    home = host.ROOT / "evidence/coordinator/changes" / str(UUID(uid))
+    with (home / "native-intake/start.json").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        task = board.call(ISSUES + home.name)
+        print(recover(host, board, cfg, task, home, apply))
+
+
+if __name__ == "__main__":
+    check(len(sys.argv) == 3 and sys.argv[2] in ("check", "resume"))
+    main(sys.argv[1], sys.argv[2] == "resume")

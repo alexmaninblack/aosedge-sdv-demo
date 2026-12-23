@@ -37,10 +37,16 @@ def wait(action, seconds=480):
     raise TimeoutError(action.__name__)
 
 
-def admission(text):
-    """Require the explicit route in an operator-submitted request."""
-    change.actionable(text)
-    check(project_scope.native_transfer(text))
+def admission(text, request=None):
+    """Recheck the registered route or the original explicit handoff on restart."""
+    if request and change.intake.automated(request):
+        check(request["text"] == text)
+        profile = change.profiles.read_record()["profile"]
+        change.actionable(text, profile["name"])
+        change.intake.verified_addition(profile, request)
+    else:
+        change.actionable(text)
+        check(project_scope.native_transfer(text))
 
 
 def parked(scope, record):
@@ -53,7 +59,28 @@ def parked(scope, record):
     check(digest(state.read_bytes()) == record["state"])
     check(change.fingerprint(events) == record["history"])
     directory = scope / "inception" / workflow.STAGE
-    check({"requirements.md", "traceability.json"} <= record["native"].keys())
+    if "clarification" in record:
+        import project_questions as questions
+
+        before = events[-2]
+        check(
+            before["Event"] == "DECISION_RECORDED"
+            and before["Stage"] == workflow.STAGE
+            and before["Question Type"] == "answer-mode"
+        )
+        check(
+            record["clarification"]
+            == dict(
+                kind=questions.MODE, question=before["Question Id"], session=before["Question Chat"]
+            )
+        )
+        check(
+            questions.FILE in record["native"]
+            and set(record["native"])
+            == {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
+        )
+    else:
+        check({"requirements.md", "traceability.json"} <= record["native"].keys())
     for name, pin in record["native"].items():
         file = directory / name
         check(file.resolve() == file and file.is_relative_to(directory))
@@ -114,7 +141,7 @@ class Run:
             if self.incoming.exists()
             else (directory / "request.txt").read_text().strip()
         )
-        admission(self.text)
+        admission(self.text, read(self.incoming) if self.incoming.exists() else None)
 
     def save(self, path, value):
         return finish.save(self.host, path, value)
@@ -190,7 +217,12 @@ class Run:
                 == self.pins
             )
             verified_documents(self, record)
+            from project_transfer import authority
+
+            selected = authority(self)
+            check(selected == {k: bound["scope"][k] for k in selected})
             return prepare(self, record, bound)
+        check(not any(self.run.glob("continuation*/start.json")), "Lost reserved handoff")
         if (self.folder / "delegated.json").exists():
             bound = read(self.folder / "delegated.json")
             check(
@@ -200,6 +232,26 @@ class Run:
             return
         self.native.mkdir(mode=0o700, parents=True, exist_ok=True)
         check(self.native.resolve() == self.native)
+        recovery = self.run / "recovery"
+        if (self.run / "refinement/verified.json").is_file():
+            recovery = self.run / "refinement"
+        if (recovery / "verified.json").exists():
+            import project_questions
+
+            pin = read(recovery / "verified.json")
+            check(pin["message"] == msg["id"] and pin["parent"] == self.folder.name)
+            check(workflow.current(self.ws).name == pin["intent"]["intent"])
+            check(read(self.native / "intent.json") == pin["intent"])
+            if "designReturn" in pin:
+                proof = read(self.native / "parked.json")
+                parked(workflow.current(self.ws), proof)
+                self.design_return = pin["designReturn"]
+                self.refinement = pin.get("refinement")
+            else:
+                proof = project_questions.capture(workflow.current(self.ws))
+            check(change.fingerprint(proof) == pin["stop"])
+            wait(lambda: (recovery / "process.json").exists() and not flag.exists(), 40)
+            check(read(recovery / "process.json")["pid"] == os.getpid())
         wait(self.reviewed)
         self.analyze()
         from project_transfer import deliver
@@ -305,6 +357,11 @@ def observe_launch(task, folder, request):
     check(task["id"] == folder.name and directory.resolve() == directory)
     check(read(directory / "incoming.json") == request)
     check((directory / "process.json").is_file(), "Reconcile interrupted adapter launch")
+    for step in ("refinement", "recovery"):
+        if (directory / step / "verified.json").is_file():
+            directory = directory / step
+            check(read(directory / "verified.json")["request"] == change.fingerprint(request))
+            break
     saved = read(directory / "process.json")
     check(saved["message"] == request["message"] and saved["pid"] > 0)
     process = PROCESSES.get(task["id"])
@@ -317,7 +374,10 @@ def observe_launch(task, folder, request):
                 "Inspect interrupted native transfer before resuming",
             )
     else:
-        os.kill(saved["pid"], 0)
+        try:
+            os.kill(saved["pid"], 0)
+        except ProcessLookupError as exc:
+            raise ValueError("Inspect interrupted native transfer before resuming") from exc
     return "native_transfer"
 
 
@@ -365,7 +425,23 @@ def main(runtime, directory):
     lock = host.ROOT / "evidence/coordinator/native-transfer.lock"
     with lock.open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        Run(host, directory).launch()
+        run = Run(host, directory)
+        try:
+            run.launch()
+        except Exception:
+            if hasattr(run, "native") and (run.native / "reservation.json").exists():
+                import project_recovery
+
+                flag = run.folder / "hold.json"
+                if flag.exists() and flag.samefile(run.native / "reservation.json"):
+                    project_recovery.queue(
+                        host,
+                        run.folder,
+                        "reserved-" + change.fingerprint(read(flag))[:16],
+                        "The offline handoff stopped while reserved. The reviewed scope is preserved. "
+                        "Inspect the delivery worker before resuming. No owner decision was recorded.",
+                    )
+            raise
 
 
 if __name__ == "__main__":

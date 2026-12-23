@@ -34,8 +34,10 @@ commit with identical contents can carry different authorship metadata.
 A changed tree or dirty checkout fails before the tests start.
 
 The [verification script](../../scripts/engineering/verify_checkpoint.py)
-checks the component paths, 71 installed Python locations, the six team
-entries and their tool references. It checks all three use cases, eight
+checks the component paths, the Python module map, the six team entries
+and their tool references. The module map has 71 locations in Phase 1.1
+and 76 with request analysis and technical recovery. It checks all three
+use cases, eight
 requirement contracts, three designs and eight test cases. The source
 suite and the separate seven-check VP-TC-07 replay overlap. Only that
 card has a dedicated receipt in this checkpoint. The verifier checks

@@ -89,7 +89,7 @@ def path(value):
 def validate(profile):
     """Validate all ownership boundaries before invoking any adapter."""
     require(
-        isinstance(profile, dict) and set(profile) == KEYS,
+        isinstance(profile, dict) and set(profile) in (KEYS, KEYS | {"intake"}),
         "Unexpected or missing fields.",
     )
     require(
@@ -179,6 +179,32 @@ def validate(profile):
         len({name.casefold() for name in components}) == len(components),
         "Ambiguous component.",
     )
+    if "intake" in profile:
+        policy = profile["intake"]
+        require(isinstance(policy, dict) and 0 < len(policy) <= 100, "Invalid intake catalog.")
+        for label, item in policy.items():
+            require(
+                isinstance(label, str)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]{1,63}", label)
+                and isinstance(item, dict)
+                and {"requirement", "module", "signals"}
+                <= item.keys()
+                <= {"requirement", "module", "signals", "diagnostic"}
+                and isinstance(item["requirement"], str)
+                and re.fullmatch(r"[A-Z][A-Z0-9-]{1,63}", item["requirement"])
+                and all(
+                    isinstance(item[k], str) and re.fullmatch(r"[a-z_][a-z0-9_]{1,35}", item[k])
+                    for k in ("module", "diagnostic")
+                    if k in item
+                )
+                and isinstance(item["signals"], list)
+                and 0 < len(item["signals"]) <= 64
+                and all(
+                    isinstance(s, str) and re.fullmatch(r"(?:\w+\*? ){0,5}\w+\*?", s)
+                    for s in item["signals"]
+                ),
+                "Invalid intake topic.",
+            )
     protected = {suite, dependencies, path(profile["contract"]), path(profile["specification"])}
     require(
         len(protected) == 4

@@ -283,6 +283,26 @@ higher levels.
 
 ## Phase 1 Vision Pilot
 
+### Execution checkpoints
+
+Use these checkpoints to track progress through the migration. Keep
+source evidence separate from approval to activate a service.
+
+| Step | Exit evidence | Current scope |
+| --- | --- | --- |
+| 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
+| 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Local rehearsal and handoff tests](../../development/project-profile.md#phase-12-request-analysis). Live coordinator confirmation pending |
+| 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | Planned |
+| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | Planned |
+| 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
+| 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
+| 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
+
+For 1.2, observe a direct owner request in the coordinator chat without
+file paths, requirement numbers or routing phrases. Verify the actual
+assignment and independent scope decision. Repeat with an overlapping
+request and verify that no duplicate task appears. Keep DCO separate.
+
 ### Assign the work
 
 Start with the existing Vision roles. Confirm each actual assignment

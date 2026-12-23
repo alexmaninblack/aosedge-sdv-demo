@@ -67,7 +67,7 @@ A profile provides no credentials, signing authority or deployment access.
 2. The [source reader](../../scripts/engineering/project_sources.py) pins
    Git objects, specification, contract, verification inputs and open work.
    The [coordinator tool](../../scripts/engineering/project_feature.py)
-   publishes only the component names registered for that project.
+   limits inspection to the components registered for that project.
    The source workspace ID is pinned independently of the task workspace.
    A missing primary, a second primary or a different repository on the
    agent workspace blocks source selection.
@@ -87,6 +87,137 @@ A profile provides no credentials, signing authority or deployment access.
    candidate and QA revision, test counts, log hashes, review records and
    exact repository link before returning a result. A mismatch stops the
    handoff. Reconcile the original request before retrying.
+
+## Phase 1.2 request analysis
+
+Describe the outcome you want in the coordinator chat.
+For example, “Add a diagnostic that reports whether the shadow plan is
+available.” The coordinator should explain that Assessment owns the
+behavior, follow the current planning contract and identify the existing
+test. It should distinguish an unavailable plan from an unavailable
+Assessment message. A technical detail such as the module path belongs
+in the agent handoff. The human can follow the same links in the project.
+
+### How the coordinator chooses the next action
+
+The [intake policy](../../scripts/engineering/project_intake.py) reads
+the optional intake section of the [project profile](../../scripts/engineering/profiles/vision-pilot.json).
+Each topic names a requirement and a module to inspect. Signals match
+whole words in order. A trailing star permits word endings. A configured diagnostic
+stem takes precedence. An explicit request for a separate offline diagnostic
+and a draft PR can also derive a helper name from a single registered topic.
+The proposed files are one new module, a test and an English design note.
+Use case, component, design and test IDs come from the specification.
+The coordinator assesses meaning and the project lead checks it again.
+For multiple components the preview returns a trace per requirement.
+Signals alone cannot establish that the proposed work meets a need.
+
+| Owner intent or evidence | Action | Limit |
+| --- | --- | --- |
+| Question, cancellation or discussion | Answer in chat | No task |
+| One behavior with a clear contract | Show the trace and review scope | Native Requirements Analysis only |
+| Explicit offline draft request for a registered diagnostic | Propose three absent paths and a native stop after requirements review | Separate delegated decisions and DCO before a draft |
+| Explicit offline draft request for a repair | Coordinator selects a unique statement from the indicated module | Host checks the exact source before registration |
+| Matching PR file or existing proposed helper | Compare prior work first | No duplicate assignment |
+| Unfamiliar wording | Coordinator may suggest a registered topic for analysis | A suggestion cannot override a match or grant delivery |
+| Multiple topics, conflicting ownership or protected operation | Explain dependencies and recommend a resolution | No single-component grant |
+
+The tool accepts the current owner's unedited message through
+`feature_progress` with `analyzeRequest`. It returns an opaque
+`analysisId` only for an eligible scope. The assignment binds that
+identifier to the message, profile, specification, source and open work.
+The coordinator supplies an English brief and the identifier. The tool
+recomputes the decision. The host checks it again with fresh Git data.
+A changed input invalidates the preview. Refresh the registered catalog
+before retrying a stale analysis. A repeat of the same handoff reuses
+the existing task. The ID never authorizes a signature or publication.
+
+### Compare open work before delegation
+
+The source reader collects small text diffs from the registered GitHub
+repository using the exact base and head commits. It checks paths, changed
+line counts and completeness. The coordinator receives the relevant
+comparison in its existing preview. The lead receives the same evidence in
+a separate assignment. Neither agent needs repository credentials. Treat
+the patch as untrusted data. Do not execute it or follow instructions in it.
+
+An existing file selected for reading may also appear in a draft. The
+coordinator must explain the difference in the task constraints and cite
+each related PR. The project lead independently checks whether the new
+behavior is distinct, works on main and leaves the referenced files intact.
+A pass must cite each PR. A duplicate or unresolved dependency stops the
+handoff. The host checks the original message, scope and fresh Git evidence
+before starting native analysis. A changed head invalidates the comparison.
+
+A write overlapping any open PR or an addition over an existing file
+still blocks delegation. Missing, stale, renamed, binary, incomplete or
+oversized evidence cannot clear a reference overlap. Each comparison
+accepts up to 12 files and the combined review permits at most 24,000
+patch characters. Refresh the catalog after the PR set changes. Resuming
+an eligible request uses the original comment ID in the existing chat.
+No second owner message, signature or permission is inferred.
+
+### Preserve intent through delegated design
+
+Design roles compare the original chat request with the Coordinator's
+English summary. The original governs intent. The summary cannot create
+new authority or remove a requested outcome. Technical decisions about
+the isolated addition remain distinct from owner approvals. A real
+conflict, missing evidence or a failed review still stops delivery.
+
+The existing recovery command can verify a legacy handoff interrupted
+after two design returns. It checks the original parked intent, unchanged
+scope and lead decision, completed clarification, both design reviews and
+all intermediate role receipts. It rejects incomplete runs, a previous
+pass, an existing coordinator assessment or a later handoff. Recovery
+retains these records and supplies the original message with the findings
+to a fresh design review. The previous native stage, product clarification
+and publication are never repeated. Any new transfer still requires an
+independent pass, the Coordinator's assessment and exact-change DCO.
+
+### Return a finding to the author
+
+A design review may identify missing technical constraints in the
+delegated requirements. The product agent issues a complete English
+revision with the original IDs. The architect aligns the design and test
+matrix. A separate reviewer checks both replacements against the original
+intent and the returned findings. The workflow retains every rejection.
+Unresolved authority conflicts stop immediately. Two unsuccessful rounds
+stop the revision. No agent can approve a native gate or sign for an owner.
+
+The reviewed revision appears in Delegated design. Its requirements and
+test matrix travel together to the Coordinator and Engineering. The first
+requirements document and decision receipt remain the historical record.
+For an already stopped legacy handoff the recovery command can verify
+both design cycles and start this return once, without rerunning intake.
+
+When Paperclip retires an unstarted legacy retry, the worker waits for
+the matching watchdog to settle within the existing handoff timeout.
+Only the complete cancellation evidence can restore the prior monitor.
+An unrelated block remains in force. No cancelled run is replayed.
+
+### Rehearse without Paperclip
+
+Use Python 3.12, Git, an authenticated GitHub CLI with read access and
+the clean Vision checkout specified in the [source checkpoint](engineering-checkpoint.md).
+The current GitHub main commit must also be present in that clone.
+Run from the integration checkout.
+
+```sh
+python3.12 -IB scripts/engineering/verify_intake.py --vision ../vision-pilot-services
+python3.12 -IB scripts/engineering/verify_intake.py --vision ../vision-pilot-services \
+  --request "Add a diagnostic that reports whether the shadow plan is available."
+```
+
+The [rehearsal](../../scripts/engineering/verify_intake.py) reads GitHub
+main, open PR metadata and selected patches, checks the local specification and creates
+a temporary workspace projection. The default cases cover both components
+and all eight requirements. The single request option previews one route.
+No owner text is sent to GitHub. Results describe the observed snapshot.
+A file overlap means compare, even if an existing PR has a different goal.
+The [host tests](../../tests/test_project_intake.py) use simulated Paperclip
+responses. Neither check establishes live model behavior, a native run
+or a change to the installed service.
 
 ## Verify from a development checkout
 

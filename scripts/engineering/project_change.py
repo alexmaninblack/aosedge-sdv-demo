@@ -7,6 +7,7 @@ import json
 import re
 from uuid import UUID
 
+import project_intake as intake
 import project_profile as profiles
 import project_scope as scope
 
@@ -65,7 +66,16 @@ def schema():
         "maxItems": 8,
         "description": "Relevant existing requirements, primary first, from the project trace",
     }
-    required = list(props)
+    required = list(FIELDS)
+    props["analysisId"] = {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "description": "Copy the verified analysisId from feature_progress. Omit requirements.",
+    }
+    props["interpretation"] = {
+        "type": "string",
+        "description": "Repeat a suggested topic only when used during analysis.",
+    }
     props["target"] = {
         "type": "string",
         "description": "Omit for a new module with native analysis and delegated delivery. For an anchored offline fix, use feature_progress with inspectComponent first. Choose one unique statement in module:first-last or module:line form. Omit otherwise.",
@@ -216,9 +226,9 @@ def actionable(body, project_name=""):
     require(15 <= len(text) <= 6000 and not any(x in body for x in ("?", "？", chr(96), "> ")))
     require(
         not re.search(
-            r"\b(?:do not (?:start|implement|change|proceed)|don't (?:start|implement|change)|"
-            r"only (?:discuss|explain|plan)|discussion only|hypothetical|cancel|hold off|"
-            r"только (?:обсудим|обсуждаем|план)|ничего не (?:меня\w*|дела\w*)|не (?:начина\w*|"
+            r"\b(?:do not (?:start|implement|change|proceed|add|edit)|no (?:changes|edits|action)|discussion only|don't (?:start|implement|change)|"
+            r"only (?:discuss|explain|plan)|for discussion|hypothetical|cancel|hold off|"
+            r"без изменен\w*|только (?:обсудим|обсуждаем|план)|ничего не (?:меня\w*|дела\w*)|не (?:начина\w*|"
             r"реализу\w*|запуска\w*|меня\w*)|отмен\w*|передумал\w*|представим|допустим)\b",
             text,
         )
@@ -227,9 +237,10 @@ def actionable(body, project_name=""):
         re.search(
             r"^(?:(?:ok(?:ay)?|please|давай(?:те)?|пожалуйста|ок(?:ей)?)[ ,:!—-]+)*"
             r"(?:add|implement|make|fix|change|update|support|improve|enable|create|"
-            r"i (?:want|need|would like) (?:you to |to )?(?:add|implement|change|update|fix|improve|make)|"
+            r"i (?:want|need|would like) (?:you to |to )?(?:add|implement|change|update|fix|improve|make|see|show|display)|"
+            r"reject|prevent|отклоня\w*|"
             r"добав\w*|измени\w*|реализ\w*|исправ\w*|сдела\w*|обнов\w*|внедри\w*|"
-            r"(?:я )?хочу,? (?:внести|добавить|изменить|исправить|реализовать|чтобы)|"
+            r"(?:я )?хочу,? (?:внести|добавить|изменить|исправить|реализовать|чтобы|видеть)|"
             r"нужно (?:добавить|изменить|исправить|сделать|обновить))\b",
             text,
         ),
@@ -239,7 +250,15 @@ def actionable(body, project_name=""):
 
 def trace(draft, args):
     required = {*FIELDS, "requirements"}
-    require(required <= set(args) <= required | {"target", "base", "replyLanguage"})
+    require(
+        required
+        <= set(args)
+        <= required | {"target", "base", "replyLanguage", "analysisId", "interpretation"}
+    )
+    if "analysisId" in args:
+        require(re.fullmatch("[0-9a-f]{64}", args["analysisId"]))
+    else:
+        require("interpretation" not in args)
     require(("target" in args) == ("base" in args))
     if "replyLanguage" in args:
         require(args["replyLanguage"] in ("English", "Russian"))
@@ -266,6 +285,10 @@ def trace(draft, args):
         )
     ids = args["requirements"]
     require(isinstance(ids, list) and 1 <= len(ids) <= 8 and len(set(ids)) == len(ids))
+    return related(draft, ids)
+
+
+def related(draft, ids):
     reqs = {r["id"]: r for r in draft["requirements"]}
     require(all(i in reqs for i in ids), "Unknown requirement")
     selected = [reqs[i] for i in ids]
@@ -296,7 +319,33 @@ def ticket(cfg, draft, msg, args):
     actionable(msg["body"], profile["name"])
     refs = trace(draft, args)
     transfer = scope.native_transfer(msg["body"])
-    if transfer:
+    analysis = []
+    if "analysisId" in args:
+        require(not transfer)
+        plan = intake.outline(profile, draft, msg["body"], args.get("interpretation"))
+        require(
+            plan.get("component") == refs["component"]
+            and plan["requirements"] == refs["requirements"]
+        )
+        transfer = plan["route"] == "native-then-delegated"
+        require(("target" in args) == (plan["route"] == "select-anchor"))
+        if "target" in args:
+            require(args["target"].split(":")[0] == profile["intake"][plan["topics"][0]]["module"])
+        analysis = [
+            "## Coordinator analysis",
+            "Behavior · " + ", ".join(plan["topics"]),
+            "Inspect · " + ", ".join(plan["inspect"]),
+            "Route · " + plan["route"],
+            *(
+                ["Proposed files · " + ", ".join(plan["proposedFiles"])]
+                if plan["proposedFiles"]
+                else []
+            ),
+            *(["Interpretation · " + args["interpretation"]] if "interpretation" in args else []),
+            "<!-- analysis " + args["analysisId"] + " -->",
+            "",
+        ]
+    elif transfer:
         require("target" not in args and args.get("replyLanguage") == "English")
         entry = profiles.component(profile, refs["component"])["entry"]
         paths = scope.addition_files(msg["body"], entry, refs)
@@ -322,6 +371,7 @@ def ticket(cfg, draft, msg, args):
         "## Constraints",
         args["constraints"],
         "",
+        *analysis,
         "## Existing trace",
         "Requirements · " + ", ".join(refs["requirements"]),
         "Use cases · " + ", ".join(refs["useCases"]),
@@ -370,6 +420,10 @@ def validate(cfg, draft, msg, row):
         requirements=field("## Existing trace\nRequirements · ").split(", "),
     )
     args.update(reply_metadata(row))
+    if "\n## Coordinator analysis\n" in row["description"]:
+        args["analysisId"] = field("\n<!-- analysis ").removesuffix(" -->")
+        if "\nInterpretation · " in row["description"]:
+            args["interpretation"] = field("\nInterpretation · ")
     if "\n## Proposed offline change\n" in row["description"]:
         args.update(base=field("\nSource revision · "), target=field("\nSource selection · "))
     body = ticket(cfg, draft, msg, args)
@@ -427,18 +481,72 @@ def catalog_component(profile, draft, catalog, component):
     return data
 
 
-def delegate(api, cfg, draft, chat, project, run, args, catalog=None):
+def analyze(profile, draft, msg, catalog, interpretation=None):
+    """Preview an authenticated request. Reading a plan never creates an issue."""
+    body = msg["body"]
+    try:
+        actionable(body, profile["name"])
+    except ValueError:
+        return dict(
+            route="answer", reason="No direct change instruction. Keep the conversation read-only."
+        )
+    plan = intake.outline(profile, draft, body, interpretation)
+    contracts = [
+        {"id": row["id"], "title": row["title"], "contract": row["contract"]}
+        for row in draft["requirements"]
+        if row["id"] in plan["requirements"]
+    ]
+    if "component" not in plan:
+        return dict(
+            plan,
+            contracts=contracts,
+            traces=[related(draft, [key]) for key in plan["requirements"]],
+        )
+    data = catalog_component(profile, draft, catalog, plan["component"])
+    result = intake.assess(profile, draft, msg, data, plan)
+    result["trace"] = related(draft, plan["requirements"])
+    result["contracts"] = contracts
+    result["links"] = [
+        "https://github.com/" + profile["repository"] + "/pull/" + str(number)
+        for number in result["relatedPullRequests"]
+    ]
+    if result["route"] == "select-anchor":
+        result["next"] = (
+            "Inspect the identified component and select a unique statement for lead review."
+        )
+    return result
+
+
+def delegate(api, cfg, draft, chat, project, run, args, catalog=None, *, require_analysis=False):
     require(run["status"] == "running")
     msg = source(cfg, chat, project, run, api("issues/" + cfg["chat"] + "/comments"))
-    require("base" not in args)
+    require("base" not in args and (("analysisId" in args) != ("requirements" in args)))
     args = dict(args, replyLanguage=scope.language(msg["body"], args.get("replyLanguage")))
-    if scope.native_transfer(msg["body"]):
+    if "analysisId" in args:
+        require("requirements" not in args and catalog)
+        profile = profiles.registered(cfg)
+        result = analyze(profile, draft, msg, catalog, args.get("interpretation"))
+        require(
+            result.get("analysisId") and result["analysisId"] == args["analysisId"],
+            "Invalid scope. Reconcile this request and the current Git catalog before delegation.",
+        )
+        if result.get("reviewedReferences"):
+            intake.cited(result["relatedPullRequests"], args.get("constraints", ""))
+        args["requirements"] = result["requirements"]
+        if result["route"] == "select-anchor":
+            require("target" in args, "Invalid scope. Select a unique source statement.")
+            data = catalog_component(profile, draft, catalog, result["component"])
+            profiles.adapter(profile).selection(data, args["target"])
+            args["base"] = data["base"]
+    elif scope.native_transfer(msg["body"]):
         require("target" not in args, "Native analysis and an anchored edit are separate requests.")
         refs = trace(draft, args)
         entry = profiles.component(profiles.registered(cfg), refs["component"])["entry"]
         paths = scope.addition_files(msg["body"], entry, refs)
         if not all(name in args["acceptance"] for name in paths):
             args["acceptance"] += " Create only " + ", ".join(paths) + "."
+    elif require_analysis:
+        raise ValueError("Invalid scope. Use feature_progress with analyzeRequest first.")
     elif "target" in args or scope.offline_request(msg["body"]):
         require(
             "target" in args and catalog,
@@ -455,7 +563,12 @@ def delegate(api, cfg, draft, chat, project, run, args, catalog=None):
     existing = matches(api, cfg, msg)
     item = existing[0] if existing else api(route, body)
     row = api("issues/" + str(UUID(item["id"])))
-    validate(cfg, draft, msg, row)
+    recorded = validate(cfg, draft, msg, row)
+    if "analysisId" in args:
+        require(
+            recorded.get("analysisId") == args["analysisId"],
+            "Invalid scope. Reconcile the original assignment before continuing.",
+        )
     if not existing:
         require(row["originRunId"] == run["id"] and row["description"] == body["description"])
     return dict(

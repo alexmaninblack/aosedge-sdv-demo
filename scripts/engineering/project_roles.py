@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tomllib
+from types import SimpleNamespace
 
 from vision_execution import check, digest
 
@@ -108,11 +109,12 @@ def invoke(folder, text):
         )
 
 
-def advice(run, index, spec, evidence, prior):
+def advice(run, index, spec, evidence, prior, *, verify=False):
     name, steps, mission = spec
     role = "aidlc-" + name + "-agent"
     folder = run.native / "roles" / (str(index) + "-" + steps[0])
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not verify:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     check(folder.resolve() == folder)
     description = """Use your supplied AI-DLC methods in a separate Paperclip technical advisory session.
 The native engine is parked. Never approve a gate or attribute an agent choice to a human.
@@ -135,8 +137,14 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
     binding = dict(
         role=role, stages=steps, input=digest(text.encode()), model="gpt-6.2-sol", effort="high"
     )
-    run.save(folder / "binding.json", binding)
-    if not (folder / "events.jsonl").exists():
+    if verify:
+        for name in ("binding.json", "receipt.json", "events.jsonl", "advice.md", "launch.json"):
+            file = folder / name
+            check(file.is_file() and file.resolve() == file)
+        check(json.loads((folder / "binding.json").read_bytes()) == binding)
+    else:
+        run.save(folder / "binding.json", binding)
+    if not verify and not (folder / "events.jsonl").exists():
         run.host.vd.journal(folder, "launch", "started")
         invoke(folder, text)
     events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
@@ -149,25 +157,102 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
         and not any("\u0400" <= c <= "\u04ff" for c in body)
     )
     receipt = dict(binding, output=digest(body.encode()), session=events[0]["thread_id"])
-    run.save(folder / "receipt.json", receipt)
-    run.host.audit(role, steps[0])
+    if verify:
+        check(json.loads((folder / "receipt.json").read_bytes()) == receipt)
+    else:
+        run.save(folder / "receipt.json", receipt)
+        run.host.audit(role, steps[0])
     return body, receipt
 
 
-def design(run, evidence):
-    """Allow one bounded technical revision. Every reviewer sees the full prior trail."""
+def design(run, evidence, *, verify=False, correct=False):
+    """Allow one bounded revision. In verification mode attest two prior returns only."""
     prior, proof = {}, {}
     for attempt in range(2):
         result = {}
         for role in ROLES:
             key = role[1][0]
             index = len(evidence.get("earlier", [])) * len(ROLES) * 2 + len(proof) + 1
-            text, receipt = advice(run, index, role, evidence, prior)
+            text, receipt = advice(run, index, role, evidence, prior, verify=verify)
             prior[str(attempt) + "-" + key] = result[key] = text
             proof[str(len(proof) + 1) + "-" + key] = receipt
         check(len({row["session"] for row in proof.values()}) == len(proof))
         verdict = result["review"].splitlines()[0].strip("* ").upper()
         check(verdict in {"PASS", "RETURN"})
-        if verdict == "PASS":
+        if verify:
+            check(verdict == "RETURN", "A completed decision cannot be retried")
+        elif verdict == "PASS":
             return result, proof
+        elif correct:
+            return revise(run, evidence, result, proof)
+    if verify and correct:
+        return result, proof
+    if verify:
+        return [v for k, v in prior.items() if k.endswith("-review")], proof
     raise ValueError("Unresolved technical findings after rework")
+
+
+def revise(run, evidence, returned, receipts):
+    """Route a design return to the authors of the delegated requirements and design."""
+    check(returned["review"].splitlines()[0].strip("* ").upper() == "RETURN")
+    check(evidence["originalRequest"]["messageId"] and evidence["originalRequest"]["text"])
+    home = run.native / ("refinement-" + str(len(evidence["earlier"])))
+    home.mkdir(mode=0o700, exist_ok=False)
+    check(home.resolve() == home)
+    proxy = SimpleNamespace(native=home, ws=run.ws, save=run.save, host=run.host)
+    plan = (
+        (
+            "product",
+            ["requirements-analysis", "user-stories"],
+            "First line REVISED. Write the complete replacement English delegated requirements "
+            "and acceptance tests with the original IDs. Incorporate every returned detail "
+            "directly in each relevant requirement, including exact limits, edge cases and "
+            "error semantics. Preserve the reviewed technical decisions and trace.",
+        ),
+        (
+            "architect",
+            ["domain-design", "functional-design", "nfr-design"],
+            "First line REVISED. Issue a consistent replacement design and test matrix for "
+            "the revised requirements. Include all decision boundaries, failure cases, regression "
+            "and expected outcomes. Address every review item. No pending method choices.",
+        ),
+        (
+            "architecture-reviewer",
+            ["review"],
+            "First line PASS or RETURN. Independently compare the current round's replacement "
+            "requirements, design and tests to original intent, source and all findings. "
+            "State specific evidence for closure of each finding. Return any unresolved gap.",
+        ),
+    )
+    packet = dict(evidence, returned=returned)
+    prior, proof = {}, dict(receipts)
+    for attempt in range(2):
+        result = {}
+        for role, stages, goal in plan:
+            mission = (
+                "Only a delegated technical revision is authorized. Supersede the old "
+                "requirement and design summaries in this review, keeping their history. "
+                "The latest product and architect revisions are the candidate. "
+                "First line ESCALATE on unresolved owner intent, scope, contract, behavior, "
+                "authority or risk conflicts. Never change acceptance or grant a native approval. "
+            ) + goal
+            key = str(attempt + 1) + "-" + role
+            text, receipt = advice(proxy, len(prior) + 1, (role, stages, mission), packet, prior)
+            check(receipt["session"] not in {p["session"] for p in proof.values()})
+            proof["refinement-" + key] = receipt
+            verdict = text.splitlines()[0].strip("* ").upper()
+            check(verdict != "ESCALATE", "Conflicting delegated requirements")
+            if role == "architecture-reviewer":
+                check(verdict in {"PASS", "RETURN"})
+            else:
+                check(verdict == "REVISED" and len(text.splitlines()) > 1)
+            prior[key] = result[role] = text
+        if verdict == "PASS":
+            return {
+                "revised-requirements": result["product"],
+                "functional-design": result["architect"],
+                "delivery-planning": returned["delivery-planning"],
+                "infrastructure-design": returned["infrastructure-design"],
+                "review": result["architecture-reviewer"],
+            }, proof
+    raise ValueError("Independent review returned the revised requirements")

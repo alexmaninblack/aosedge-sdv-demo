@@ -33,16 +33,16 @@ def offline_request(body):
     pr = r"(?:draft (?:pr|pull request)|чернов(?:ой|ик) (?:pr|пулл-реквеста?))"
     positive = (
         r"(?:^|[.!;]\s+)(?:please |пожалуйста,? )?(?:(?:after|после) dco,? )?"
-        r"(?:open|create|submit|открой|создай|подготовь) (?:a |one |один )?"
+        r"(?:open|create|prepare|submit|открой|создай|подготовь) (?:a |an |one |один )?(?:offline )?"
         + pr
-        + r"(?: (?:after|после) dco)?(?:[.!]|$)"
+        + r"(?: (?:after|после) dco| с офлайн-проверками)?(?:[.!]|$)"
     )
     return bool(
         re.search(r"\b(?:offline|офлайн\w*|оффлайн\w*)\b", text)
         and re.search(positive, text)
         and not re.search(
             r"\b(?:do not|don['’]t|never|no|without|не|без)\b[^.!;]{0,80}"
-            r"\b(?:publish\w*|push\w*|open\w*|sign\w*|dco|pr|pull request|публику\w*|"
+            r"\b(?:offline|офлайн\w*|оффлайн\w*|publish\w*|publication|push\w*|open\w*|sign\w*|dco|pr|pull request|публику\w*|"
             r"откры\w*|откро\w*|чернов\w*|подпис\w*|пуш\w*)\b",
             text,
         )

@@ -37,12 +37,26 @@ def execute(context, name, args):
     project = api("projects/" + cfg["project"])
     context.authorize(cfg, run, chat, project)
     check(project["leadAgentId"] == cfg["lead"] and project["status"] == "in_progress")
-    if name == change.TOOL or "inspectComponent" in args:
+    if name == change.TOOL or "inspectComponent" in args or "analyzeRequest" in args:
         info = json.loads((HERE.parent / "sdv-coordinator/evidence.json").read_bytes())
         change.profiles.check_trace(profile, info["draft"])
+    if name == STATUS and "analyzeRequest" in args:
+        check(args["analyzeRequest"] is True and set(args) <= {"analyzeRequest", "interpretation"})
+        msg = change.source(cfg, chat, project, run, api("issues/" + cfg["chat"] + "/comments"))
+        return change.analyze(
+            profile, info["draft"], msg, from_file("catalog.json"), args.get("interpretation")
+        )
     if name == change.TOOL:
         return change.delegate(
-            api, cfg, info["draft"], chat, project, run, args, from_file("catalog.json")
+            api,
+            cfg,
+            info["draft"],
+            chat,
+            project,
+            run,
+            args,
+            from_file("catalog.json"),
+            require_analysis=bool(profile.get("intake")),
         )
     if name == STATUS and set(args) == {"inspectComponent"}:
         owner = change.source(cfg, chat, project, run, api("issues/" + cfg["chat"] + "/comments"))
@@ -84,11 +98,19 @@ def tools(cfg):
     return [
         dict(
             name=STATUS,
-            description="Inspect the registered component for an offline draft request, or read the original task and verified links without arguments.",
+            description="Use analyzeRequest=true on the original change. Inspect a component for an anchored fix. With no arguments read the task and verified links.",
             inputSchema=dict(
                 type="object",
                 properties={
-                    "inspectComponent": dict(type="string", enum=list(profile["components"]))
+                    "inspectComponent": dict(type="string", enum=list(profile["components"])),
+                    **(
+                        {
+                            "analyzeRequest": dict(type="boolean", const=True),
+                            "interpretation": dict(type="string", enum=list(profile["intake"])),
+                        }
+                        if profile.get("intake")
+                        else {}
+                    ),
                 },
                 additionalProperties=False,
             ),

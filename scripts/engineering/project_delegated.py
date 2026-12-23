@@ -43,6 +43,9 @@ def location(host, nonce):
 
 def bind(host, board, cfg, task, folder, request, pins, rows, *, files=None):
     """Register a reviewed coordinator selection or match an existing explicit enrollment."""
+    if "analysisId" in request.get("brief", {}) and "target" not in request["brief"]:
+        # An analysis-only request cannot inherit a prior explicit enrollment.
+        return False
     msg = board.call(ISSUES + cfg["chat"] + "/comments/" + str(UUID(request["message"])))
     auto = "target" in request.get("brief", {})
     nonce = msg.get("clientRequestId")
@@ -127,7 +130,13 @@ def restricted(scope, source, proposal):
             "Copy the exact anchor and replace it once",
         )
         updated = source.replace(before, after)
-    check(len(after) < 2000)
+    if scope.get("operation") == "add-module":
+        check(
+            len(json.dumps(proposal, ensure_ascii=False, separators=(",", ":"))) <= 14000,
+            "Keep the complete module, tests and design within the 14000-character proposal limit",
+        )
+    else:
+        check(len(after) < 2000, "Keep an anchored replacement under 2000 characters")
     for code in (updated, proposal["test"]):
         ast.parse(code)
     check(
@@ -265,7 +274,7 @@ def previews(host, board, cfg, project, task, folder, slot, child, key, scope):
 
 
 def saved_preview(host, board, cfg, folder, child, slot, key, scope, source):
-    """Only reopen an authenticated pre-execution refusal of the SPDX preamble."""
+    """Reopen only a verified legacy preflight rejection. Keep the original proposal intact."""
     verdict = read(slot / "decision.json")
     stamp = dict(
         task=child["id"],
@@ -284,7 +293,11 @@ def saved_preview(host, board, cfg, folder, child, slot, key, scope, source):
     proposal = read(slot / "preview-1.json")
     check(proposal == dict(stamp, addition=proposal["addition"]))
     parsed = json.loads(proposal["addition"])
-    check(parsed["document"].lstrip().startswith("<!--"))
+    check(len(proposal["addition"]) <= 14000)
+    if scope.get("operation") == "add-module":
+        check(source is None and len(parsed["after"]) >= 2000)
+    else:
+        check(parsed["document"].lstrip().startswith("<!--"))
     restricted(scope, source, parsed)
     run = dispatch.heartbeat(board, stamp["run"])
     check(
@@ -396,15 +409,21 @@ def implement(host, board, cfg, project, task, folder, rows, scope, request):
             slot,
             key,
             scope,
-            brief["source"][scope["files"][0]],
+            None
+            if scope.get("operation") == "add-module"
+            else (repo / scope["files"][0]).read_text(),
         )
+        if "pages" in brief:
+            ec.verify_review_pages(slot, read(slot / "inspected.json"), brief["pages"])
         brief.update(
             mode="implementation-recheck",
             previous=child["identifier"],
             savedProposal=saved,
-            instructions="The host rejected the SPDX preamble before running checks. The validator is fixed. "
-            "Inspect the saved proposal and call run_assignment without arguments to evaluate it. "
-            "Review the failing control and passing candidate evidence before your verdict.",
+            instructions="The earlier host rejected this proposal before running checks. "
+            "Read every numbered page via inspect_assignment(page=N). Inspect savedProposal and "
+            "call run_assignment without arguments to test the exact saved proposal first. "
+            "Only after a recorded failure may you submit up to two distinct corrected additions. "
+            "Verify a failing control and a passing suite before a pass.",
         )
         child, slot, key = dispatch.assign(
             host, board, cfg, task, "engineer", folder, brief, rows, correction=True
@@ -424,7 +443,7 @@ def implement(host, board, cfg, project, task, folder, rows, scope, request):
                     status="cancelled",
                     comment="Vision delivery automation · Superseded by "
                     + child["identifier"]
-                    + " after the SPDX validator repair. The initial revision decision remains in the history.",
+                    + " after the proposal validator repair. The initial revision decision remains in the history.",
                 ),
             )
         return decision

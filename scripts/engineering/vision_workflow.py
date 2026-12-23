@@ -219,6 +219,7 @@ def advance(host, board, cfg, route, draft, project, task, folder, rows):
     import project_delegated
 
     delegated = (folder / "delegated.json").exists()
+    recovering = (folder / "native-intake/recovery/verified.json").is_file()
     checked = task
     if (
         delegated
@@ -227,7 +228,7 @@ def advance(host, board, cfg, route, draft, project, task, folder, rows):
     ):
         project_delegated.review_interruption(board, cfg, task, folder)
         checked = monitored_parent(host, board, task, folder)
-    elif delegated and task["status"] == "in_review":
+    elif (delegated or recovering) and task["status"] == "in_review":
         import project_feedback
 
         project_feedback.reconcile_window(host, task, folder)
@@ -238,7 +239,9 @@ def advance(host, board, cfg, route, draft, project, task, folder, rows):
         draft,
         project,
         checked,
-        observing=delegated or (folder / "intent.json").is_file(),
+        observing=delegated
+        or (folder / "intent.json").is_file()
+        or (folder / "native-intake/start.json").is_file(),
     )
     if request is None:
         return "await_coordinator"
@@ -282,7 +285,7 @@ def advance(host, board, cfg, route, draft, project, task, folder, rows):
             and brief(task, draft, request, pins, files) == briefing
         )
         check(verified(board, cfg, draft, project, board.call(ISSUES + task["id"])) == request)
-        if delivery.project_scope.native_transfer(request["text"]):
+        if change.intake.transfer(request):
             import project_handoff
 
             return project_handoff.enqueue(host, board, cfg, task, folder, request, pins)
@@ -328,7 +331,17 @@ def tick(host, board):
             continue
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         check(folder.resolve() == folder)
-        if row["status"] != "backlog" and not (folder / "intent.json").exists() and not delegated:
+        if any(folder.glob("route-notice-*.json")):
+            import project_recovery
+
+            project_recovery.pending(host, board, cfg, row, folder)
+        recovering = (folder / "native-intake/recovery/verified.json").is_file()
+        if (
+            row["status"] != "backlog"
+            and not (folder / "intent.json").exists()
+            and not delegated
+            and not recovering
+        ):
             continue
         if (folder / "hold.json").exists():
             continue
@@ -454,6 +467,16 @@ def tick(host, board):
                         else "Check the private diagnostic record."
                     ),
                     notice,
+                )
+            if (folder / "native-intake/start.json").is_file() and not delegated:
+                import project_recovery
+
+                project_recovery.queue(
+                    host,
+                    folder,
+                    "hold-" + change.fingerprint(read(folder / "hold.json"))[:16],
+                    "Delivery paused during the native handoff. Inspect the saved question, agent reviews "
+                    "and worker receipts before resuming the original request. No owner decision was recorded.",
                 )
             if task["status"] == "backlog" and not deferring:
                 host.transition(

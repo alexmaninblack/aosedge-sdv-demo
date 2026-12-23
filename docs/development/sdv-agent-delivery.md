@@ -712,6 +712,12 @@ merge, deploy or access hardware.
    verifies the original agent, proposal and revision decision. A separate
    engineering assignment can recheck those same bytes. The first attempt
    stays in the history and grants no verification credit.
+   Anchored replacements must stay under 2,000 characters. For a new
+   standalone module the 14,000-character limit applies to the complete
+   proposal including tests and the design note. A recheck of an earlier
+   module length rejection verifies the original page receipts and tests
+   the saved bytes first. The engineer must read every page again.
+   A recorded failure permits up to two distinct corrections.
 3. Keep the candidate local pending DCO. QA and the reviewer can assess the
    frozen tree while waiting. The owner must confirm submission rights and
    sign-off separately for this scope. Never infer consent from tests.
@@ -910,19 +916,17 @@ Python helper, a matching unit test and one design note. Existing files,
 other branches and the running system must remain untouched. This route
 is separate from the existing line-based repair flow.
 
-Use this form in a version that includes the transfer adapter. Name the
-new paths and trace explicitly. The final two sentences select the route
-and the draft limit. An installed older version can reject this request
-before creating a task. Do not retry it with a fabricated line number.
+With a registered [Phase 1.2 profile](project-profile.md#phase-12-request-analysis),
+describe the behavior directly. If a draft is intended, state the offline
+boundary and the publication request. The coordinator derives the scope.
+For example, a request to add a shadow plan availability diagnostic can
+include “Prepare an offline draft PR.” The owner still signs off on the
+exact contribution separately.
 
-```text
-Add an offline Assessment helper for the stated diagnostic use case.
-Specify behavior, controls and error cases here. Cover VP-UC-02,
-VP-RQ-04 and VP-TC-04. Create only apps/assessment/vision_assessment/example.py,
-tests/test_example.py and docs/example.md. Preserve every existing file.
-Reply in English. Park after native Requirements Analysis and delegate delivery to Paperclip.
-Open one draft PR after DCO.
-```
+The earlier explicit format remains supported for requests that already
+include all three paths, trace, native stop and draft instruction. Preserve
+those records on resumption. Never add those instructions on the owner's
+behalf or supply a fictitious source location.
 
 | Where to look | What counts as evidence |
 | --- | --- |
@@ -941,6 +945,77 @@ create native lifecycle entries. Engineering, QA and independent review
 remain assigned Paperclip tasks. A conflict, incomplete evidence or an
 unexpected owner interaction stops the transfer. Resolve the specific
 blocker before resuming the saved intake.
+
+### Unanswered technical questions
+
+A native stop to ask a question is different from a reviewed stage. The
+[question handler](../../scripts/engineering/project_questions.py) recognizes
+a running Requirements Analysis stage with a recorded answer-mode prompt
+and an unanswered question file. It pins the native session, question,
+audit and documents. It rejects a partially answered question set, a failed
+review, an unexpected transition or a changed source snapshot. The conductor
+parks the original session without writing an answer. Its history stays
+incomplete and available for inspection.
+
+For a new offline addition within the reviewed scope, the architect chooses
+an interface, the product agent translates it into measurable requirements
+and an independent product lead checks them. The team can use comparable
+helpers from pinned draft heads as examples. Drafts cannot override the
+accepted requirements. An independent return permits one revision. Conflicts
+about existing behavior, safety, acceptance or authority stop delivery. The
+project records the delegated requirements and review separately from the
+native ledger. The coordinator still checks readiness for engineering.
+
+### Restore a paused intake
+
+Use the [recovery tool](../../scripts/engineering/project_recovery.py)
+for a verified question stop or a reserved offline handoff. Use
+the registered task UUID, the existing service environment and the same
+worker installation. Run the read-only check first. Use resume only when
+the operator has authorized continuing the task.
+
+```sh
+python3.12 -IB "$worker/project_recovery.py" "$task_id" check
+python3.12 -IB "$worker/project_recovery.py" "$task_id" resume
+```
+
+The check binds the original chat, assignment, scope review, unchanged Git
+inputs and native stop. Both previous processes must have exited. A pending
+owner decision or unrelated recovery action prevents resumption. A scheduled
+monitor replaces an unowned wait and Paperclip must confirm the new review
+path before the driver proceeds. Its journal preserves the old hold and the
+new process identity. Never remove a hold, retry a launch with an unknown
+outcome or submit a native answer to repair a technical interruption.
+
+If a driver stopped after the coordinator accepted the design, the same
+command checks the reservation against its original task and message.
+It verifies the parked history, source hashes and registered scope. The
+continuation checks the original owner request and published document
+revisions again before passing control to engineering. The reservation
+stays in place during offline verification. The worker releases it only
+after QA and independent review accept the same tree.
+
+The driver waits for active work. A restored task can retain a scheduled
+repair for an action Paperclip already cancelled when it installed the
+monitor. Only a matching system retry with no start time, a successful
+source run and the cancellation event for that exact action qualifies
+for retirement. The driver checks the live state again, records one
+cancellation attempt and waits for Paperclip to release the task. An
+unrelated retry, checkout or owner interaction cannot be cancelled by
+this path. Inspect the retained receipts if the outcome is uncertain.
+
+A legacy cancellation can move the task to Blocked. The adapter restores
+the scheduled review monitor only when the system action, task version,
+original assignee and cancellation receipt match. Both run events must
+be lifecycle events with no evidence of provider activity. A start time,
+process, tool event, session, usage, new task activity or dependency
+prevents this recovery. The cancelled retry stays cancelled. No provider
+work is replayed. A new monitor receipt records the outcome.
+
+Look in the original coordinator chat for progress and pause notices. Each
+notice has its own request ID. A busy chat delays delivery. The task carries
+the technical decision, the reviewed scope and subsequent evidence. DCO is
+still required on the exact candidate before a commit or draft publication.
 
 The delivery worker starts the [adapter](../../scripts/engineering/project_handoff.py)
 under a workspace lock. It journals the coordinator message and the

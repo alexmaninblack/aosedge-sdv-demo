@@ -255,7 +255,8 @@ class Native(unittest.TestCase):
             call.assert_not_called()
 
     def test_technical_rework_remains_independent(self):
-        def simulate(run, index, role, evidence, prior):
+        def simulate(run, index, role, evidence, prior, *, verify):
+            self.assertFalse(verify)
             return ("RETURN" if index == 6 else "PASS"), dict(session=str(index))
 
         with patch.object(roles, "advice", side_effect=simulate):

@@ -143,7 +143,7 @@ def offline_monitor(folder):
     raise ValueError("Missing offline monitor receipt")
 
 
-def schedule(host, board, task, folder, *, delegated=False):
+def schedule(host, board, task, folder, *, delegated=False, restoring=False):
     """Keep Paperclip's review path alive while the independent worker owns QA."""
     monitor = (task.get("executionPolicy") or {}).get("monitor")
     opened = (folder / "open.json").exists() or (
@@ -163,7 +163,15 @@ def schedule(host, board, task, folder, *, delegated=False):
         return False
     check(not monitor and not (task.get("executionPolicy") or {}).get("stages"))
     step = "open"
-    if task["status"] == "blocked":
+    if restoring:
+        import project_recovery
+
+        pin = read(folder / "native-intake/recovery/verified.json")
+        check(delegated and pin["parent"] == task["id"] == folder.name)
+        project_recovery.eligibility(
+            task, read(host.HERE / "execution.json"), task.get("activeRecoveryAction")
+        )
+    elif task["status"] == "blocked":
         action = task.get("activeRecoveryAction") or {}
         check(opened and not (folder / "stage.json").exists())
         check(
@@ -200,8 +208,8 @@ def schedule(host, board, task, folder, *, delegated=False):
         "serviceName": "Vision offline verification",
         "externalRef": task["id"],
         "scheduledBy": "board",
-        "nextCheckAt": future(15),
-        "timeoutAt": future(30),
+        "nextCheckAt": future(45 if restoring else 15),
+        "timeoutAt": future(90 if restoring else 30),
         "maxAttempts": 1,
         "recoveryPolicy": "escalate_to_board",
         "notes": "The delivery worker checks the native stage, Verification Lead and coordinator. Inspect the evidence if still pending. Do not start a duplicate run.",

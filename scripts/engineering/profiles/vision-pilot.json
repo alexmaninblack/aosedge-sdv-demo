@@ -17,6 +17,169 @@
       "references": ["tests/test_assessment.py", "common/vision_common/temporal.py"]
     }
   },
+  "intake": {
+    "camera pair": {
+      "requirement": "VP-RQ-01",
+      "module": "__main__",
+      "signals": [
+        "camera pair",
+        "frame pair",
+        "pair of frames",
+        "camera calibration",
+        "camera timestamp",
+        "capture interval",
+        "image digest",
+        "пар* кадр*",
+        "пар* изображ*",
+        "калибров* камер*",
+        "интервал* между кадр*",
+        "контрольн* сумм*"
+      ]
+    },
+    "JPEG decoding": {
+      "requirement": "VP-RQ-02",
+      "module": "runtime",
+      "signals": [
+        "jpeg",
+        "jpg",
+        "декодир*",
+        "decoder",
+        "imdecode"
+      ]
+    },
+    "input preprocessing": {
+      "requirement": "VP-RQ-02",
+      "module": "preprocessing",
+      "signals": [
+        "preprocess*",
+        "input tensor*",
+        "предобработ*",
+        "тензор*"
+      ]
+    },
+    "model publication": {
+      "requirement": "VP-RQ-02",
+      "module": "pipeline",
+      "signals": [
+        "inference",
+        "autodrive",
+        "autosteer",
+        "autospeed",
+        "model output*",
+        "инференс*",
+        "выход* модел*",
+        "публик* результат* восприятия"
+      ]
+    },
+    "capture context": {
+      "requirement": "VP-RQ-03",
+      "module": "core",
+      "signals": [
+        "context",
+        "контекст*",
+        "matching capture*",
+        "capture identity"
+      ]
+    },
+    "path estimate": {
+      "requirement": "VP-RQ-04",
+      "module": "core",
+      "signals": [
+        "trajectory",
+        "path estimate*",
+        "path validity",
+        "path status",
+        "path available",
+        "path is valid",
+        "path is available",
+        "траектори*",
+        "оценк* пути"
+      ],
+      "diagnostic": "path_status"
+    },
+    "lead estimate": {
+      "requirement": "VP-RQ-04",
+      "module": "core",
+      "signals": [
+        "lead vehicle*",
+        "lead object*",
+        "lead estimate*",
+        "lead status",
+        "lead validity",
+        "впереди идущ*",
+        "лидирующ*",
+        "лидер*"
+      ],
+      "diagnostic": "lead_status"
+    },
+    "shadow plan": {
+      "requirement": "VP-RQ-05",
+      "module": "core",
+      "signals": [
+        "shadow plan*",
+        "plan estimate*",
+        "planning",
+        "plan status",
+        "plan validity",
+        "plan is valid",
+        "plan is available",
+        "steering angle*",
+        "тенев* план*",
+        "планирован*",
+        "доступ* план*",
+        "план движен*"
+      ],
+      "diagnostic": "plan_status"
+    },
+    "result ordering": {
+      "requirement": "VP-RQ-06",
+      "module": "core",
+      "signals": [
+        "duplicate*",
+        "out of order",
+        "ordering",
+        "repeated result*",
+        "repeated sequence*",
+        "дубликат*",
+        "повторн* результат*",
+        "нарушен* порядк*"
+      ]
+    },
+    "tracking recovery": {
+      "requirement": "VP-RQ-07",
+      "module": "core",
+      "signals": [
+        "warmup",
+        "warm up",
+        "warming",
+        "capture gap*",
+        "tracking reset*",
+        "restore tracking",
+        "recover* after",
+        "session restart*",
+        "прогрев*",
+        "восстанов* после",
+        "сброс* отслежив*",
+        "разрыв*",
+        "перезапуск* сесси*"
+      ]
+    },
+    "elapsed time": {
+      "requirement": "VP-RQ-08",
+      "module": "core",
+      "signals": [
+        "elapsed time",
+        "elapsed capture time",
+        "skipped capture*",
+        "skipped frame*",
+        "time delta",
+        "пропущен* кадр*",
+        "пропуск* кадр*",
+        "прошедш* врем*",
+        "фактическ* врем*"
+      ]
+    }
+  },
   "sharedRoots": ["common"],
   "testRoot": "tests",
   "documentRoot": "docs",

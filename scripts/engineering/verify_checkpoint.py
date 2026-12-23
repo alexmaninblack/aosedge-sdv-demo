@@ -50,7 +50,7 @@ def check_team(profile):
     modules = read(PC / "module-map.json")
     team = read(PC / "team.json")
     require(set(team) == set(profile["roles"].values()) | {"agent", "runner"}, "Role mismatch")
-    require(len(modules) == 71, "Unexpected module inventory")
+    require(len(modules) == 76, "Unexpected module inventory")
     for path in set(modules.values()):
         ast.parse(source(path).read_bytes())
     for name, role in team.items():

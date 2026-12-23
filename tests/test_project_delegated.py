@@ -163,6 +163,39 @@ class Admission(unittest.TestCase):
         with self.assertRaises(ValueError):
             fix.restricted(scope, "old()\nold()", proposal)
 
+    def test_standalone_module_uses_the_whole_proposal_limit(self):
+        scope = dict(operation="add-module", anchor="", requirements=["RQ"])
+        header = (
+            "# SPDX-FileCopyrightText: 2026 maninblack\n# SPDX-License-Identifier: Apache-2.0\n"
+        )
+        module = header + "# " + "x" * 2300
+        item = dict(before="", after=module, test=header, document="# RQ")
+        self.assertEqual(fix.restricted(scope, None, item)[0], module + "\n")
+        with self.assertRaises(ValueError):
+            fix.restricted(scope, None, dict(item, test=header + " " * 12000))
+        with self.assertRaises(ValueError):
+            fix.restricted(
+                dict(scope, operation="replace", anchor="old"),
+                "old",
+                dict(item, before="old", after="x" * 2000),
+            )
+
+    def test_saved_preview_must_run_first(self):
+        dispatch = dict(task="T", run="A")
+        args = dict(addition="corrected")
+        self.assertEqual(ec.recheck_args(self.root, dispatch, "saved", {}), dict(addition="saved"))
+        (self.root / "preview-1.json").write_text(json.dumps(dict(dispatch, addition="saved")))
+        result = self.root / "preview-1-result.json"
+        for run, passed in (("other", False), ("A", True), ("A", False)):
+            result.write_text(
+                json.dumps(dict(dispatch=dict(dispatch, run=run), summary=dict(passed=passed)))
+            )
+            if run == "A" and not passed:
+                self.assertEqual(ec.recheck_args(self.root, dispatch, "saved", args), args)
+            else:
+                with self.assertRaises(ValueError):
+                    ec.recheck_args(self.root, dispatch, "saved", args)
+
     def test_dco_is_scoped(self):
         auth = dict(
             owner="owner",

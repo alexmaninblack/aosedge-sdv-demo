@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 """Attest a registered project against its own remote, contract and local specification."""
 
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
 
+import project_intake as intake
 import project_profile as profiles
 
 
@@ -48,6 +50,71 @@ def workspace(profile, cfg, project):
         assigned[0] == source or not assigned[0].get("repoUrl"), "Unexpected assignment repository."
     )
     return source["id"]
+
+
+@lru_cache(maxsize=64)
+def compare(repo, base, head):
+    """Cache only immutable comparisons, never a branch or an open PR listing."""
+    check(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*", repo))
+    check(all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (base, head)))
+    data = json.loads(
+        cmd(Path(__file__).parent, "gh", "api", f"repos/{repo}/compare/{base}...{head}")
+    )
+    check(data["base_commit"]["sha"] == base and data["commits"][-1]["sha"] == head)
+    return data["files"]
+
+
+def comparison(profile, base, row):
+    """Only complete small text patches from the registered repository enter the review."""
+    if row["base"] != base or not 1 <= len(row["files"]) <= 12:
+        return None
+    roots = [
+        profile["testRoot"],
+        profile["documentRoot"],
+        *profile["sharedRoots"],
+        *(str(Path(v["entry"]).parent) for v in profile["components"].values()),
+    ]
+    if not all(
+        re.fullmatch(r"[a-zA-Z0-9_/-]+[.](?:py|md)", p)
+        and any(p.startswith(root + "/") for root in roots)
+        for p in row["files"]
+    ):
+        return None
+    changes = compare(profile["repository"], base, row["head"])
+    if sorted(x["filename"] for x in changes) != sorted(row["files"]):
+        return None
+    patches = {}
+    for item in changes:
+        patch = item.get("patch", "")
+        lines = patch.splitlines()
+        if (
+            item.get("status") not in ("modified", "added", "removed")
+            or not patch.startswith("@@")
+            or any(
+                sum(line.startswith(prefix) for line in lines) != item[field]
+                for prefix, field in (("+", "additions"), ("-", "deletions"))
+            )
+        ):
+            return None
+        patches[item["filename"]] = patch
+    if sum(map(len, patches.values())) > 24000:
+        return None
+    return dict(number=row["number"], base=base, head=row["head"], patches=patches)
+
+
+def comparisons(profile, entry, main, drafts):
+    """Preload matching PRs for read-only inspection. No credential is sent to the agents."""
+    modules = {
+        str(Path(entry).with_name(item["module"] + ".py")).casefold()
+        for item in profile.get("intake", {}).values()
+    }
+    packets = {}
+    for row in drafts:
+        if modules.intersection(p.casefold() for p in row["files"]):
+            packet = comparison(profile, main, row)
+            if packet:
+                packets[str(row["number"])] = packet
+    return packets
 
 
 def collect(profile, host, cfg, draft, project, component):
@@ -141,6 +208,7 @@ def collect(profile, host, cfg, draft, project, component):
         spec=spec,
         contract=pins["sourceSha256"],
         openWork=drafts,
+        comparisons=comparisons(profile, entry, main, drafts),
         entry=entry,
         files={path: digest(v.encode()) for path, v in files.items()},
         existing=sorted(paths),
@@ -164,7 +232,7 @@ def catalog(profile, host, cfg, draft, project):
         ]
         check(baseline is None or baseline == current, "Catalog inputs changed.")
         baseline = current
-        result[name] = dict(component=name, **profiles.adapter(profile).catalog_entry(pins, files))
+        result[name] = intake.catalog_entry(pins, files, profile)
     return dict(
         profile=profiles.identity(profile),
         specification=profiles.digest(draft),
