@@ -40,7 +40,12 @@ def stop_review(run, stage, kind, body, reason):
     check(kind in ("owner", "technical"))
     if getattr(run, "request", None):
         run.save(
-            run.native / "review-stop.json",
+            run.native
+            / (
+                "post-lead-stop.json"
+                if getattr(run, "engineering_pin", None)
+                else "review-stop.json"
+            ),
             dict(
                 message=run.request["message"],
                 stage=stage,
@@ -71,7 +76,7 @@ ROLES = (
     (
         "architect",
         ["domain-design", "units-generation", "contract-design"],
-        "Define one offline unit, inputs, outputs, errors, invariants, dependencies and compatibility. Use the existing validator as the sole authority. Give the complete decision table.",
+        "Define one offline unit, inputs, outputs, errors, invariants, dependencies and compatibility. Reuse an existing validator only when it implements the exact contract. Otherwise specify local checks. Give the complete decision table.",
     ),
     (
         "delivery",
@@ -205,7 +210,16 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
         for name in ("binding.json", "receipt.json", "events.jsonl", "advice.md", "launch.json"):
             file = folder / name
             check(file.is_file() and file.resolve() == file)
-        check(json.loads((folder / "binding.json").read_bytes()) == binding)
+        saved = json.loads((folder / "binding.json").read_bytes())
+        if saved != binding and spec == ROLES[1]:
+            # Reconstruct pre-upgrade receipts only. Never dispatch the retired instruction.
+            legacy = text.replace(
+                "Reuse an existing validator only when it implements the exact contract. Otherwise specify local checks.",
+                "Use the existing validator as the sole authority.",
+                1,
+            )
+            binding["input"] = digest(legacy.encode())
+        check(saved == binding)
         launch = json.loads((folder / "launch.json").read_bytes())
         check(launch["state"] == "started" and launch.get("step", "launch") == "launch")
     else:
@@ -357,3 +371,72 @@ def revise(run, evidence, returned, receipts, *, verify=False):
             "review": result["architecture-reviewer"],
         }, proof
     raise ValueError("Independent review returned the revised requirements")
+
+
+def resolve_design(run, home, evidence, returned, receipts, decision):
+    """Supersede inconsistent clauses under a lead ruling, never the owner's requirements."""
+    check(decision["role"] == "lead" and decision["decision"] == "pass")
+    check(returned["review"].splitlines()[0].strip("* ").upper() == "RETURN")
+    proxy = SimpleNamespace(native=home, ws=run.ws, save=run.save, host=run.host)
+    packet = dict(evidence, engineeringLead=decision, returnedDesign=returned)
+    findings = [returned["review"]]
+    plan = (
+        (
+            "architect",
+            [
+                "domain-design",
+                "units-generation",
+                "contract-design",
+                "functional-design",
+                "nfr-requirements",
+                "nfr-design",
+            ],
+            "First line REVISED. Write one complete current design replacing ALL conflicting "
+            "domain, unit, contract, functional and NFR clauses. Follow the Engineering Lead "
+            "decision within scope. Preserve the native requirements, existing story, plan "
+            "and trace. Give error behavior, dependencies and all test expectations, "
+            "including all items resolved previously. Keep this replacement under 4200 characters.",
+        ),
+        (
+            "architecture-reviewer",
+            ["review"],
+            "First line PASS or RETURN. Check the latest replacement as a whole against source, "
+            "requirements, Engineering Lead decision, original request and all findings. "
+            "Earlier conflicting advice is superseded, never waive a real conflict. "
+            "Return only specific unresolved issues.",
+        ),
+    )
+    prior, proof = {}, dict(receipts)
+    for attempt in range(REVIEW_LIMIT - 1):
+        current = correction(packet, findings)
+        texts = {}
+        for role, stages, goal in plan:
+            mission = (
+                "First line ESCALATE for material conflicts with owner intent, risk or authority. "
+                + goal
+            )
+            key = str(attempt + 1) + "-" + role
+            text, receipt = advice(proxy, len(prior) + 1, (role, stages, mission), current, prior)
+            check(receipt["session"] not in {p["session"] for p in proof.values()})
+            proof["lead-" + key] = receipt
+            prior[key] = texts[role] = text
+            verdict = text.splitlines()[0].strip("* ").upper()
+            if verdict == "ESCALATE":
+                stop_review(
+                    run, "Design", "owner", text, "Material conflict after technical arbitration"
+                )
+            if role == "architect":
+                check(verdict == "REVISED" and len(text.splitlines()) > 1)
+            else:
+                check(verdict in {"PASS", "RETURN"} and len(text.splitlines()) > 1)
+        if verdict == "PASS":
+            return {
+                "user-stories": returned["user-stories"],
+                "engineering-lead": decision["identifier"] + " · " + decision["reason"],
+                "functional-design": texts["architect"],
+                "delivery-planning": returned["delivery-planning"],
+                "infrastructure-design": returned["infrastructure-design"],
+                "review": texts["architecture-reviewer"],
+            }, proof
+        record_return(run, "Design", findings, texts["architecture-reviewer"])
+    raise ValueError("Unresolved technical findings after lead arbitration")

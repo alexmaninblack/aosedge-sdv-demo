@@ -274,6 +274,7 @@ def configure(root, evidence, project_name):
         "project_roles",
         "project_questions",
         "project_recovery",
+        "project_escalation",
         "project_transfer",
         "project_feedback",
         "project_resolution",

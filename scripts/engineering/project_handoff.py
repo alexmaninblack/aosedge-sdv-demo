@@ -302,9 +302,16 @@ class Run:
             check(pin["message"] == msg["id"] and pin["parent"] == self.folder.name)
             check(workflow.current(self.ws).name == pin["intent"]["intent"])
             check(read(self.native / "intent.json") == pin["intent"])
-            if "designReturn" in pin or "clarificationReturn" in pin:
+            if (
+                "engineeringDecision" in pin
+                or "designReturn" in pin
+                or "clarificationReturn" in pin
+            ):
                 proof = read(self.native / "parked.json")
                 parked(workflow.current(self.ws), proof)
+                if "engineeringDecision" in pin:
+                    check(read(recovery / "previous-hold.json") == pin["previous"])
+                    self.engineering_pin = pin
                 self.design_return = pin.get("designReturn")
                 self.clarification_return = pin.get("clarificationReturn")
                 self.refinement = pin.get("refinement")

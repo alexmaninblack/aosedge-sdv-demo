@@ -233,6 +233,8 @@ def review_stop_record(folder, reason):
     base = original_native(folder)
     message = base.name
     path = base / "review-stop.json"
+    if (base / "post-lead-stop.json").exists():
+        path = base / "post-lead-stop.json"
     if not path.is_file() or path.resolve() != path:
         return None
     record = read(path)
@@ -542,14 +544,20 @@ def verify(host, board, cfg, task, folder):
             pins=pins,
             lead=lead,
         )
-        if (base / "clarification/conflict.json").exists() and not (
+        if "clarification" not in proof:
+            import project_escalation
+
+            check(task["status"] == "backlog" and not action)
+            check(not (directory / "recovery").exists())
+            extra["engineeringBrief"] = project_escalation.packet(run, task, selection, proof, hold)
+        elif (base / "clarification/conflict.json").exists() and not (
             base / "clarification/decision.json"
         ).exists():
             check(not board.call(ISSUES + uid + "/documents"))
             extra["clarificationReturn"] = clarification_stop(run, task, selection, proof)
         else:
             extra["designReturn"] = review_stop(run, task, selection, proof)
-    if "designReturn" in extra:
+    if "designReturn" in extra or "engineeringBrief" in extra:
         document = board.call(ISSUES + uid + "/documents/requirements-analysis")
         check(
             read(base / "documents/requirements-analysis/document.json")
@@ -596,7 +604,13 @@ def verify(host, board, cfg, task, folder):
         intent=intent,
         selection=selection,
         stop=change.fingerprint(proof),
-        question=proof["clarification"]["question"] if paused else proof["question"],
+        question=(
+            read(base / "before.json")["question"]
+            if "engineeringBrief" in extra
+            else proof["clarification"]["question"]
+            if paused
+            else proof["question"]
+        ),
         **extra,
     )
 
@@ -957,6 +971,15 @@ def recover(host, board, cfg, task, folder, apply):
     ):
         return reserved(host, board, cfg, task, folder, directory, native, apply)
     pin = verify(host, board, cfg, task, folder)
+    if "engineeringBrief" in pin:
+        import project_escalation
+
+        brief = pin.pop("engineeringBrief")
+        if not apply and not (folder / "engineering-lead/decision.json").exists():
+            return "Verified " + task["identifier"] + " saved design return for Engineering Lead"
+        pin["engineeringDecision"] = project_escalation.verify_decision(
+            host, board, cfg, task, folder, brief
+        )
     if "refinement" in pin:
         recovery = directory / "refinement"
         check(recovery.resolve() == recovery and not recovery.exists())

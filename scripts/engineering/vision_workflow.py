@@ -349,9 +349,28 @@ def tick(host, board):
         check(folder.resolve() == folder)
         if (folder / "hold.json").is_file() and not delegated:
             import project_recovery
+            import project_escalation
 
             hold = read(folder / "hold.json")
             event = "review-stop-" + change.fingerprint(hold)[:16]
+            if project_escalation.eligible(hold):
+                try:
+                    if project_escalation.tick(host, board, cfg, row, folder, hold, rows):
+                        active += 1
+                        continue
+                except (
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    IndexError,
+                    OSError,
+                    subprocess.SubprocessError,
+                    host.vd.Hold,
+                ) as e:
+                    host.audit(
+                        row["identifier"], "Engineering Lead handoff held: " + type(e).__name__
+                    )
+                    continue
             if hold.get("nativePause"):
                 try:
                     if project_recovery.reconcile(host, board, cfg, row, folder, hold):

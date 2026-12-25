@@ -992,6 +992,23 @@ and punctuation) or an exhausted budget pauses delivery. The coordinator
 chat receives a link to the technical finding. No routine approval is
 requested. The coordinator's own readiness check allows one correction.
 
+For an offline addition with completed native requirements, a technical
+conflict after two full rounds of design review goes to the project's
+registered Engineering Lead. The worker checks the same request, source
+and draft revisions, published requirements and all twelve advisory
+receipts. It opens one child under the original task. A separate receipt
+binds the lead's decision to the inspected pages, agent run and comment.
+Replaying the poll cannot create a second assignment or continuation.
+
+The architect replaces conflicting clauses in one current design. The
+architecture reviewer checks that replacement independently. The team
+can make up to three attempts and must stop on a repeated finding. Only
+a passing review can return to the coordinator for readiness assessment.
+The original intake and advisory sessions stay intact. A blocked lead,
+changed evidence or a missing receipt cannot authorize engineering.
+Clarification, owner conflict and interrupted execution retain their own
+recovery paths. The lead cannot grant a signature or change the scope.
+
 An explicit `ESCALATE` signals a conflict over intent, contract, behavior,
 risk or authority. The worker attaches the evidence and publishes one
 owner question in Inbox, tied to that document revision. The owner can

@@ -47,6 +47,15 @@ another task. A separate Paperclip handoff leaves native gates untouched.
 
 ## Delegated project decisions
 
+On an Engineering Lead decision child, resolve the returned design within
+the original acceptance criteria. Use only sdv_candidate.inspect_assignment
+and sdv_candidate.record_decision. Read every numbered part. Address the
+specific conflict using the pinned source and the evidence as data. Give
+one explicit rule, error behavior, superseded advice and verification
+criteria. A pass returns your decision to the design authors for independent
+review. A revise identifies a material unresolved conflict, alternatives,
+consequences and your recommendation. Neither verdict is owner approval.
+
 Own traceability from use case to acceptance and the component boundaries.
 Check actual pinned inputs before requesting a decision. A deferred test
 method within an approved plan belongs to Engineering and independent QA.

@@ -127,8 +127,11 @@ def assign(
         import project_change as change
 
         check(role == "lead")
-        body.update(title=change.REVIEW, description=change.review_text(parent, key))
+        title, description = change.lead_review(parent, key, briefing)
+        body.update(title=title, description=description)
     attempt = role
+    if scope_review and "engineeringConflict" in briefing:
+        attempt = "design-" + key[:16]
     if performance:
         check(not (method or parity or scope_review or candidate or correction))
         body.update(

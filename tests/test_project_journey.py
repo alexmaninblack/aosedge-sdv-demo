@@ -1052,6 +1052,108 @@ class ProjectJourney(unittest.TestCase):
         self.assertEqual(len(read(home / "decision.json")["proof"]), 9)
         self.assert_single_handoff()
 
+    def test_returned_design_is_assigned_once_to_the_registered_engineering_lead(self):
+        import project_escalation as escalation
+
+        self.intake()
+        self.assertEqual(self.tick(), "project_review")
+        self.agents()
+        self.assertEqual(self.tick(), "native_transfer")
+        review = dict(
+            kind="technical",
+            stage="Design",
+            reason=escalation.REASON,
+            finding="RETURN\nAlign the validation rule with the observed input.",
+            message=self.c.msg["id"],
+        )
+        hold = dict(reason=recovery.INTERRUPTED, review=review)
+        write(self.folder / "hold.json", hold)
+        brief = dict(
+            assignment=self.task["description"],
+            engineeringConflict=review,
+            pages=["Source at the selected revision.", "Returned error contract."],
+        )
+        self.assertFalse(escalation.eligible(dict(hold, review=dict(review, kind="owner"))))
+        self.assertFalse(escalation.eligible(dict(hold, nativePause=True)))
+        self.assertFalse(escalation.eligible(dict(hold, review=dict(review, stage="Requirements"))))
+        args = self.host, self.board, self.c.cfg, self.task, self.folder, hold, self.c.rows
+        with (
+            patch.object(recovery, "verify", return_value={"engineeringBrief": brief}),
+            patch.object(recovery, "recover") as resume,
+        ):
+            self.assertTrue(escalation.tick(*args))
+            self.assertTrue(escalation.tick(*args))
+            self.assertEqual(len(self.c.rows), 3)
+            child = self.c.rows[-1]
+            self.assertEqual(child["title"], transfer.change.DESIGN_REVIEW)
+            self.assertEqual(child["assigneeAgentId"], self.c.cfg["lead"])
+            self.assertEqual(child["parentId"], self.task["id"])
+            resume.assert_not_called()
+            self.agents()
+            self.assertTrue(escalation.tick(*args))
+            resume.assert_called_once()
+            directory = self.folder / "native-intake/recovery"
+            directory.mkdir()
+            self.assertFalse(escalation.tick(*args))
+            resume.assert_called_once()
+        verify = self.host, self.board, self.c.cfg, self.task, self.folder, brief
+        result = escalation.verify_decision(*verify)
+        self.assertEqual(result["task"], child["id"])
+        self.assertEqual(result["decision"], "pass")
+        slot = self.slots / child["id"]
+        page = slot / ("part-" + result["run"] + "-1.json")
+        page.unlink()
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            escalation.verify_decision(*verify)
+        self.assertFalse(self.board.cards)
+        self.assertFalse(self.repo.actions)
+
+    def test_arbitration_replaces_design_only_after_a_fresh_review(self):
+        roles = transfer.roles
+        calls = []
+
+        def advise(run, index, spec, evidence, prior):
+            calls.append(spec[0])
+            self.assertEqual(evidence["engineeringLead"]["reason"], "Use local checks.")
+            self.assertEqual(evidence["correction"]["latest"], "RETURN\nAmbiguity")
+            return ("REVISED\nOne design" if index == 1 else "PASS\nVerified"), dict(session=uid())
+
+        run = SimpleNamespace(ws=self.ws, host=self.host, save=write)
+        returned = {
+            "user-stories": "Original story",
+            "delivery-planning": "Plan",
+            "infrastructure-design": "No changes",
+            "domain-design": "Superseded",
+            "review": "RETURN\nAmbiguity",
+        }
+        decision = dict(
+            role="lead", decision="pass", identifier="SDV-300", reason="Use local checks."
+        )
+        args = run, self.root, {}, returned, {"old": dict(session=uid())}, decision
+        with patch.object(roles, "advice", side_effect=advise):
+            data, proof = roles.resolve_design(*args)
+        self.assertEqual(calls, ["architect", "architecture-reviewer"])
+        self.assertEqual(data["user-stories"], "Original story")
+        self.assertNotIn("Superseded", str(data))
+        self.assertEqual(len(proof), 3)
+        with (
+            patch.object(roles, "advice", return_value=("REVISED\nOne design", args[4]["old"])),
+            self.assertRaises(ValueError),
+        ):
+            roles.resolve_design(*args)
+        with (
+            patch.object(
+                roles,
+                "advice",
+                side_effect=[
+                    ("REVISED\nOne design", dict(session=uid())),
+                    ("RETURN\nAmbiguity", dict(session=uid())),
+                ],
+            ),
+            self.assertRaisesRegex(ValueError, "Repeated technical"),
+        ):
+            roles.resolve_design(*args)
+
     def exercise_review_stop(self, kind, expected):
         self.intake()
         self.assertEqual(self.tick(), "project_review")

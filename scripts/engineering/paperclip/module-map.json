@@ -9,6 +9,7 @@
   "deployment/vision-delivery/project_delegated.py": "project_delegated.py",
   "deployment/vision-delivery/project_delivery.py": "project_delivery.py",
   "deployment/vision-delivery/project_documents.py": "project_documents.py",
+  "deployment/vision-delivery/project_escalation.py": "project_escalation.py",
   "deployment/vision-delivery/project_exception.py": "project_exception.py",
   "deployment/vision-delivery/project_feedback.py": "project_feedback.py",
   "deployment/vision-delivery/project_finish.py": "project_finish.py",

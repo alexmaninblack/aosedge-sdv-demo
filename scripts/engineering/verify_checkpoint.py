@@ -50,7 +50,11 @@ def check_team(profile):
     modules = read(PC / "module-map.json")
     team = read(PC / "team.json")
     require(set(team) == set(profile["roles"].values()) | {"agent", "runner"}, "Role mismatch")
-    require(len(modules) == 78, "Unexpected module inventory")
+    require(len(modules) == 79, "Unexpected module inventory")
+    require(
+        modules.get("deployment/vision-delivery/project_escalation.py") == "project_escalation.py",
+        "Missing Engineering Lead escalation",
+    )
     for location in ("deployment/vision-delivery", "paperclip/agent-tools/vision-feature"):
         require(
             modules.get(location + "/project_catalog.py") == "project_catalog.py",

@@ -428,9 +428,18 @@ def technical(run, task, selected, park, review):
     if returned:
         evidence["earlier"].append(returned)
     revision = getattr(run, "refinement", None)
+    arbitration = getattr(run, "engineering_pin", None)
+    if arbitration:
+        import project_escalation
+
+        ruling = project_escalation.verified_return(
+            run, task, selected, park, evidence, arbitration
+        )
     revised = None
     for _ in range(2):
-        if correction:
+        if arbitration:
+            design, proof = project_escalation.resolve(run, evidence, *ruling)
+        elif correction:
             design, proof = roles.revise(run, evidence, *correction)
             correction = None
         elif revision:
@@ -481,6 +490,13 @@ def technical(run, task, selected, park, review):
         "## " + k.replace("-", " ").title() + "\n\n" + body for k, body in design.items()
     )
     decision = "\n\n".join(v for k, v in verdict["answers"].items() if k != "assessment")
+    if arbitration:
+        lead = arbitration["engineeringDecision"]
+        decision = (
+            f"[Engineering Lead decision](/SDV/issues/{lead['identifier']}#comment-{lead['comment']})"
+            + "\n\n"
+            + decision
+        )
     note = (
         (
             "## Current requirements\n\nThe reviewed technical revision below supersedes "
@@ -502,6 +518,8 @@ def technical(run, task, selected, park, review):
     )
     doc = publish(run, "delegated-design", "Delegated engineering decisions and design", note)
     routing = dict(design=proof, coordinator=verdict, requirement=report, document=doc)
+    if arbitration:
+        routing["engineeringDecision"] = arbitration["engineeringDecision"]
     if change.intake.automated(run.request):
         routing["readOnlySources"] = {
             name: run.pins["files"][name] for name in selected["references"]
@@ -541,7 +559,8 @@ def registration(run, task, selected, design, routing):
         + routing["coordinator"]["identifier"]
         + ". Only the three new files below are authorized. Do not edit any existing file. "
         "No sign-off, network, publication, equipment, build or deployment by the engineer. "
-        "Use the existing public validator directly. Include an English public docstring and SPDX "
+        "Follow the reviewed validation and error contract. Reuse existing validators only "
+        "when compatible with it. Include an English public docstring and SPDX "
         "headers in both Python files. Use the existing offline unittest framework and fixtures. "
         "Include an assertion failure on unchanged source before the first function import. "
         "Document the user story, requirement, design, implementation, test steps, expected results, "

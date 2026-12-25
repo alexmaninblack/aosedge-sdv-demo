@@ -14,6 +14,7 @@ import project_scope as scope
 TOOL = "delegate_project_change"
 MARKER = "Project change v1"
 REVIEW = "Validate the change scope and request Requirements Analysis"
+DESIGN_REVIEW = "Engineering Lead · Resolve the returned technical design"
 SCOPE = (
     "Only offline analysis is authorized by this handoff. The project lead checks "
     "the request before AWS AI-DLC starts. No product edits, acceptance, sign-off, "
@@ -604,6 +605,27 @@ def review_text(parent, key):
     )
 
 
+def lead_review(parent, key, briefing):
+    """Keep initial scope review and technical arbitration distinct on the same parent."""
+    if "engineeringConflict" not in briefing:
+        return REVIEW, review_text(parent, key)
+    require(briefing["engineeringConflict"]["kind"] == "technical")
+    return DESIGN_REVIEW, (
+        "Engineering Lead decision v1 · lead · " + key + "\n\n"
+        "Resolve the returned design for ["
+        + parent["identifier"]
+        + "](/SDV/issues/"
+        + parent["identifier"]
+        + "). Use sdv_candidate.inspect_assignment and inspect every "
+        "numbered page. Compare the latest finding, conflicting clauses and pinned sources. "
+        "Choose a single compatible implementation rule and state what it replaces, why, "
+        "and the required checks. Record pass with that English decision through "
+        "sdv_candidate.record_decision. Use revise for a real unresolved conflict and name "
+        "the trade-off, options and recommendation. No native approval, acceptance change, "
+        "sign-off, implementation, publication, equipment access or deployment."
+    )
+
+
 def review_role(cfg, project, parent, task, run, data):
     require(profile_marker(profiles.registered(cfg)) in parent["description"].splitlines())
     require(data["role"] == "lead" and data["task"] == task["id"] == run["issueId"])
@@ -624,6 +646,7 @@ def review_role(cfg, project, parent, task, run, data):
     require(parent["originIssueId"] == cfg["chat"] and parent["createdByAgentId"] == cfg["agent"])
     require(parent["description"].startswith(MARKER + " · "))
     require(data["briefing"]["assignment"] == parent["description"])
-    require(data["key"] == fingerprint(data["briefing"]) and task["title"] == REVIEW)
-    require(task["description"] == review_text(parent, data["key"]))
+    require(data["key"] == fingerprint(data["briefing"]))
+    title, description = lead_review(parent, data["key"], data["briefing"])
+    require(task["title"] == title and task["description"] == description)
     return "lead"

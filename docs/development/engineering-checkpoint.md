@@ -39,6 +39,8 @@ The [verification script](../../scripts/engineering/verify_checkpoint.py)
 checks the component paths, the Python module map, the six team entries
 and their tool references. Phase 1.2 maps 62 source files to 78 locations,
 including the host and coordinator copies of the catalog transport.
+The current map adds the Engineering Lead escalation module on the host,
+bringing the inventory to 63 source files at 79 locations.
 The verifier checks all three use cases, eight requirement contracts,
 three designs and eight test cases. The source
 suite and the separate seven-check VP-TC-07 replay overlap. Only that
