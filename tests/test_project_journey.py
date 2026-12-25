@@ -886,6 +886,113 @@ class ProjectJourney(unittest.TestCase):
     def test_from_original_message_to_returned_draft(self):
         self.finish(False)
 
+    def interrupt_native(self):
+        self.intake()
+        self.assertEqual(self.tick(), "project_review")
+        self.agents()
+        self.assertEqual(self.tick(), "native_transfer")
+        with patch.object(transfer, "deliver", side_effect=Interrupted):
+            with self.assertRaises(Interrupted):
+                self.drive()
+        answer = (self.native / "native.md").read_text()
+        events = [
+            dict(type="item.completed", item=dict(type="agent_message", text=answer)),
+            dict(type="turn.completed"),
+        ]
+        (self.native / "native.jsonl").write_text("\n".join(map(json.dumps, events)))
+        self.driver.poll = lambda: 1
+        self.driver.returncode = 1
+        self.simulate_driver_exit()
+
+    def poll_hold(self):
+        delivery.tick(self.host, self.board, {self.fx.profile["workflow"]: workflow.tick})
+
+    def test_interrupted_driver_adopts_one_verified_question(self):
+        self.interrupt_native()
+        self.poll_hold()
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertEqual(read(self.folder / "progress.json")["state"], "native_hold")
+        self.assertNotIn("saved question", self.task["unblockDescriptor"]["action"])
+        self.poll_hold()
+        self.assertFalse((self.folder / "hold.json").exists())
+        self.assertEqual(self.task["status"], "in_review")
+        self.assertEqual(read(self.folder / "progress.json")["state"], "native_transfer")
+        self.assertEqual(handoff.PROCESSES[self.task["id"]].pid, 103)
+        with patch.object(recovery, "notice") as post:
+            recovery.pending(self.host, self.board, self.c.cfg, self.task, self.folder)
+            post.assert_not_called()
+        self.drive()
+        self.assert_single_handoff()
+
+    def test_wait_for_late_child_after_driver_loss(self):
+        self.interrupt_native()
+        (self.native / "native-exit.json").unlink()
+        write(self.native / "native-wait.json", dict(pid=102, when=self.now()))
+        with patch.object(recovery, "stopped", side_effect=ValueError("Still running")):
+            for _ in range(3):
+                self.poll_hold()
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertFalse((self.folder / "native-intake/reconcile.json").exists())
+        self.poll_hold()
+        self.assertEqual(self.task["status"], "in_review")
+        self.drive()
+        self.assert_single_handoff()
+
+    def test_an_unrelated_blocker_cannot_be_cleared(self):
+        self.interrupt_native()
+        self.poll_hold()
+        self.task["unblockDescriptor"]["action"] = "Hold for another reason"
+        self.poll_hold()
+        self.assertTrue((self.folder / "hold.json").exists())
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertFalse((self.folder / "native-intake/recovery").exists())
+
+    def test_mismatched_response_stays_held(self):
+        self.interrupt_native()
+        (self.native / "native.md").write_text("A different answer")
+        self.poll_hold()
+        self.poll_hold()
+        self.assertTrue((self.folder / "hold.json").exists())
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertFalse((self.folder / "native-intake/recovery").exists())
+
+    def test_second_interruption_is_held_without_another_recovery(self):
+        self.interrupt_native()
+        self.poll_hold()
+        self.poll_hold()
+        resumed = handoff.PROCESSES[self.task["id"]]
+        resumed.poll = lambda: 1
+        resumed.returncode = 1
+        for _ in range(3):
+            self.poll_hold()
+        self.assertNotIn(self.task["id"], handoff.PROCESSES)
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertNotIn("observe", read(self.folder / "hold.json"))
+        self.assertFalse((self.folder / "native-intake/refinement").exists())
+        self.assertFalse(self.board.cards)
+        self.assertFalse(self.repo.actions)
+
+    def test_partial_turn_cannot_trigger_a_second_driver(self):
+        self.interrupt_native()
+        (self.native / "native.jsonl").write_text('{"type":"turn.started"}\n')
+        for _ in range(3):
+            self.poll_hold()
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertTrue((self.folder / "hold.json").exists())
+        self.assertFalse((self.folder / "native-intake/recovery").exists())
+        self.assertFalse(self.board.cards)
+        self.assertFalse(self.repo.actions)
+
+    def test_timed_out_child_is_never_replayed_even_with_an_answer(self):
+        self.interrupt_native()
+        write(self.native / "native-exit.json", dict(pid=102, outcome="expired", code=-15))
+        for _ in range(3):
+            self.poll_hold()
+        self.assertIn("time limit", self.task["unblockDescriptor"]["action"])
+        self.assertEqual(self.task["status"], "blocked")
+        self.assertFalse((self.folder / "native-intake/recovery").exists())
+        self.assertFalse(self.board.cards)
+
     def test_from_returned_design_through_interruption_and_correction(self):
         self.finish(True)
 
@@ -1055,7 +1162,9 @@ class ProjectJourney(unittest.TestCase):
                 recovery,
                 "subprocess",
                 SimpleNamespace(
-                    Popen=lambda *a, **k: SimpleNamespace(pid=103), DEVNULL=-1, STDOUT=-2
+                    Popen=lambda *a, **k: SimpleNamespace(pid=103, poll=lambda: None),
+                    DEVNULL=-1,
+                    STDOUT=-2,
                 ),
             )
         )

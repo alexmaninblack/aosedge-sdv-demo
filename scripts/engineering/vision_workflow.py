@@ -151,7 +151,16 @@ def start(host, parent, folder, cfg, request, pins, files, decision, draft, *, r
             start_new_session=True,
         )
     PROCESSES[scope.name] = process
-    host.write(folder / "process.json", dict(pid=process.pid, when=host.now()))
+    try:
+        host.write(
+            folder / "process.json", dict(pid=process.pid, driver=os.getpid(), when=host.now())
+        )
+    except BaseException:
+        from project_handoff import stop_owned
+
+        PROCESSES.pop(scope.name, None)
+        stop_owned(process)
+        raise
     return "requirements_analysis"
 
 
@@ -308,6 +317,8 @@ def advance(host, board, cfg, route, draft, project, task, folder, rows):
 
 def tick(host, board):
     """Observe only registered change parents. Other worker routes remain independent."""
+    import project_handoff
+
     cfg = read(host.HERE / "execution.json")
     route = read(host.HERE / "decision-route.json")
     rows = board.call("/api/companies/" + cfg["company"] + "/issues?projectId=" + cfg["project"])
@@ -325,6 +336,11 @@ def tick(host, board):
         folder = host.ROOT / "evidence/coordinator/changes" / uid
         closing = row["status"] == "done"
         delegated = (folder / "delegated.json").is_file()
+        # A delegated issue bypasses observe_launch. Reap its completed
+        # driver without touching a process found only by a saved PID.
+        driver = project_handoff.PROCESSES.get(uid)
+        if delegated and driver and driver.poll() is not None:
+            del project_handoff.PROCESSES[uid]
         if closing and (
             not (folder / "completion.json").is_file() or (folder / "returned.json").exists()
         ):
@@ -336,6 +352,14 @@ def tick(host, board):
 
             hold = read(folder / "hold.json")
             event = "review-stop-" + change.fingerprint(hold)[:16]
+            if hold.get("nativePause"):
+                try:
+                    if project_recovery.reconcile(host, board, cfg, row, folder, hold):
+                        active += 1
+                        continue
+                    project_recovery.publish_pause(host, board, cfg, row, folder, hold)
+                except (ValueError, KeyError, TypeError, IndexError, OSError, host.vd.Hold) as e:
+                    host.audit(row["identifier"], "Native reconciliation held: " + type(e).__name__)
             if "review" in hold and not (folder / event / "delivered.json").exists():
                 try:
                     project_recovery.report_stop(host, board, cfg, row, folder, hold)
@@ -466,7 +490,18 @@ def tick(host, board):
                 review = project_recovery.review_stop_record(folder, reason)
                 if review:
                     hold["review"] = review
+                elif not deferring:
+                    hold["nativePause"] = True
+                if not review and reason == project_recovery.INTERRUPTED:
+                    try:
+                        hold.update(project_recovery.interrupted_state(folder))
+                    except (ValueError, KeyError, TypeError, OSError):
+                        host.audit(
+                            task["identifier"], "Invalid native receipt. Inspection required."
+                        )
             host.write(folder / "hold.json", hold)
+            if handoff:
+                host.write(folder / "progress.json", dict(state="native_hold", when=hold["when"]))
             if formal and saved.get("kind") == "workflow" and not task.get("executionRunId"):
                 # Only launch may create a transition directory. A preflight
                 # failure must not look like a lost launch receipt on recovery.
@@ -494,15 +529,7 @@ def tick(host, board):
                 # of backlog would wake the lead and start unrelated disposition repairs.
                 continue
             if handoff:
-                project_recovery.queue(
-                    host,
-                    folder,
-                    "hold-" + change.fingerprint(read(folder / "hold.json"))[:16],
-                    "Delivery paused during the native handoff. Inspect the saved question, agent reviews "
-                    "and worker receipts before resuming the original request. No owner decision was recorded.",
-                )
-                if not deferring and task["status"] != "backlog":
-                    project_recovery.block_handoff(host, board, cfg, task, folder)
+                project_recovery.publish_pause(host, board, cfg, task, folder, hold)
             elif task["status"] == "backlog" and not deferring:
                 host.transition(
                     board,

@@ -1015,9 +1015,35 @@ rounds read the same files from the isolated candidate. QA and the
 reviewer inspect the patch and the source pages before passing a tree.
 An earlier opinion cannot establish a test result on a new tree.
 
-For an interrupted driver, the host preserves the hold and queues a
-coordinator notification. It leaves backlog assignments in place to
-avoid waking a project agent for an unrelated status repair.
+### Delayed or interrupted native intake
+
+The handoff keeps the original Requirements Analysis process under
+supervision. After 30 minutes it records `native-wait.json` and waits
+up to another 30 minutes for that same process. A successful exit still
+requires the original task, source, intent and stage checks. At the final
+deadline the driver stops the private process group it launched and waits
+for its child to exit. `native-exit.json` distinguishes a completed turn,
+a failed exit and an expired deadline. An expired or failed attempt cannot
+authorize a handoff, even if a partial answer remains on disk.
+
+On an interrupted transfer the worker preserves the hold, records
+`native_hold` and queues a factual coordinator notice. An idle assignment
+can move from Backlog to Blocked through a Board-owned status update.
+The update does not assign a repair to the lead. A reviewer's recorded
+conflict follows its existing review and Inbox route. A transient hard
+link to the handoff reservation still denotes exclusive work in progress.
+The worker skips an unsent pause notice once its matching hold has cleared.
+
+For an automatically routed first analysis, the worker can reconcile
+one late answer after both original processes have stopped. The saved
+process identity, completed transcript, exact final message, unanswered
+native question, original owner request, lead review and source pins must
+agree. The worker shares the operator's recovery lock and records the
+attempt in `native-intake/reconcile.json`. It resumes the same question.
+It never sends a signal using a saved PID, launches a second analysis,
+answers for the owner or accepts an unrelated blocker. Missing proof,
+later work or an uncertain launch leaves the original request on hold.
+
 An isolated handoff can be running while the polling worker reports
 zero active jobs. The installer checks the driver's lock before stopping
 the worker and holds it during file replacement.

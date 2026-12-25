@@ -3,6 +3,7 @@
 """Offline coverage for the native-to-delegated boundary."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -194,6 +195,51 @@ class Admission(unittest.TestCase):
                 start.assert_called_once()
             board.call.assert_not_called()
             self.assertFalse((folder / "delegated.json").exists())
+
+
+class NativeLifetime(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.host = Mock()
+        self.host.write.side_effect = lambda path, value: path.write_text(json.dumps(value))
+        self.host.now.return_value = "2026-12-23T12:00:00+00:00"
+
+    def test_slow_child_uses_the_same_process_and_records_one_exit(self):
+        child = Mock(pid=73)
+        child.wait.side_effect = [subprocess.TimeoutExpired("fixture", 1800), 0]
+        handoff.supervise(self.host, self.folder, child)
+        self.assertEqual(child.wait.call_count, 2)
+        child.terminate.assert_not_called()
+        self.assertEqual(handoff.read(self.folder / "native-wait.json")["pid"], 73)
+        self.assertEqual(handoff.read(self.folder / "native-exit.json")["outcome"], "completed")
+
+    def test_hard_limit_reaps_our_real_isolated_child(self):
+        with subprocess.Popen(
+            [sys.executable, "-IB", "-c", "import time; time.sleep(8)"],
+            start_new_session=True,
+        ) as child:
+            with self.assertRaisesRegex(ValueError, "deadline"):
+                handoff.supervise(self.host, self.folder, child, soft=0.05, grace=0.05)
+            self.assertLess(child.returncode, 0)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child.pid, 0)
+        self.assertEqual(handoff.read(self.folder / "native-exit.json")["outcome"], "expired")
+
+    def test_nonzero_exit_is_never_an_answer(self):
+        child = Mock(pid=73)
+        child.wait.return_value = 1
+        with self.assertRaisesRegex(ValueError, "native exit"):
+            handoff.supervise(self.host, self.folder, child)
+        self.assertFalse((self.folder / "native-wait.json").exists())
+        self.assertEqual(handoff.read(self.folder / "native-exit.json")["outcome"], "failed")
+
+    def test_failed_delay_receipt_also_reaps_the_child(self):
+        child = Mock(pid=73)
+        child.wait.side_effect = subprocess.TimeoutExpired("fixture", 1800)
+        self.host.write.side_effect = OSError("no receipt")
+        with patch.object(handoff, "stop_owned") as cleanup, self.assertRaises(OSError):
+            handoff.supervise(self.host, self.folder, child)
+        cleanup.assert_called_once_with(child)
 
 
 class Native(unittest.TestCase):

@@ -46,6 +46,22 @@ and Git objects are fixtures. No account, external checkout, device or
 production queue is required. A simulated DCO has no authority outside
 this test.
 
+### Check a delayed native process
+
+Run the journey suite above and the process checks from the same checkout.
+
+```sh
+python3.12 -B -m unittest discover -s tests -p 'test_project_handoff.py' -v
+```
+
+The lifetime tests use short deadlines and a local sleeping Python child.
+The delayed success case retains the original process. The expiry case
+requires the child to be reaped. The journey suite simulates a driver
+loss with a late question, a partial turn, an unrelated blocker, a
+mismatched final message and a timed-out child with residual output.
+Only the verified question can proceed. Check for one intent, one park,
+one DCO request and no stale pause announcement after recovery.
+
 ## Reproduce an incomplete design review
 
 The source recovery case models the stop observed in SDV-181. The

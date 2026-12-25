@@ -4,6 +4,7 @@
 """Recover a verified question stop. Do not retry an uncertain native or publication action."""
 
 import fcntl
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,118 @@ from vision_execution import check, read
 
 ISSUES = "/api/issues/"
 INTERRUPTED = "Inspect interrupted native transfer before resuming"
+
+
+def pause_message(hold):
+    """Describe only observed events. Never infer a decision from a stopped driver."""
+    if hold.get("outcome") == "expired":
+        return (
+            "Requirements Analysis reached its final time limit. The worker stopped the native "
+            "process. Delivery is paused pending technical inspection. No sign-off is requested."
+        )
+    return (
+        "Delivery paused during the native handoff. The original request is preserved. "
+        "The worker must verify the process and its output before continuing. "
+        "No sign-off is requested."
+    )
+
+
+def original_native(folder):
+    message = str(UUID(read(folder / "request.json")["message"]))
+    base = folder / "native-history" / message
+    check(base.resolve() == base)
+    return base
+
+
+def interrupted_state(folder):
+    """Limit unattended reconciliation to a supervised first analysis."""
+    base = original_native(folder)
+    if (
+        not (base / "process.json").is_file()
+        or (folder / "native-intake/recovery").exists()
+        or any(
+            (base / name).exists()
+            for name in ("before.json", "parked.json", "reservation.json", "review-stop.json")
+        )
+    ):
+        return {}
+    if (base / "native-exit.json").exists():
+        outcome = read(base / "native-exit.json")
+        if outcome["outcome"] != "completed" or outcome["code"] != 0:
+            return dict(outcome=outcome["outcome"])
+    elif (base / "native-wait.json").exists():
+        outcome = read(base / "native-wait.json")
+    else:
+        # A driver can disappear before its first deadline. Only a new
+        # process receipt tied to this exact driver may be observed.
+        outcome = read(base / "process.json")
+        if outcome.get("driver") != read(folder / "native-intake/process.json")["pid"]:
+            return {}
+    check(outcome["pid"] == read(base / "process.json")["pid"])
+    check(type(outcome["pid"]) is int and outcome["pid"] > 1)
+    return dict(observe=outcome["pid"])
+
+
+def completed_turn(base):
+    """A late response needs both a closed transcript and a matching final message."""
+    events = base / "native.jsonl"
+    answer = base / "native.md"
+    for path in (events, answer):
+        check(path.resolve() == path and path.is_file() and path.stat().st_size > 0)
+    check(answer.stat().st_size <= 130000)
+    with events.open("rb") as stream:
+        stream.seek(max(0, events.stat().st_size - 1024 * 1024))
+        lines = stream.read().splitlines()
+    check(len(lines) >= 2)
+    last, end = [json.loads(line) for line in lines[-2:]]
+    check(isinstance(last, dict) and isinstance(end, dict))
+    check(end.get("type") == "turn.completed" and last.get("type") == "item.completed")
+    item = last["item"]
+    check(isinstance(item, dict) and item.get("type") == "agent_message")
+    check(item["text"] == answer.read_text())
+
+
+def reconcile(host, board, cfg, task, folder, hold):
+    """Adopt one verified late question. Never restart native analysis or answer a gate."""
+    if hold.get("reason") != INTERRUPTED or "observe" not in hold:
+        return False
+    directory = folder / "native-intake"
+    attempted = directory / "reconcile.json"
+    if (
+        attempted.exists()
+        or (directory / "recovery").exists()
+        or (folder / "delegated.json").exists()
+    ):
+        return False
+    with (directory / "start.json").open() as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check(read(folder / "hold.json") == hold and not attempted.exists())
+        check(interrupted_state(folder) == dict(observe=hold["observe"]))
+        try:
+            stopped(hold["observe"])
+        except ValueError:
+            # A PID on disk is never sufficient authority to send a signal.
+            return False
+        stopped(read(directory / "process.json")["pid"])
+        check(change.intake.automated(read(folder / "request.json")))
+        current = board.call(ISSUES + folder.name)
+        check(
+            current["status"] in ("backlog", "blocked") and not current.get("activeRecoveryAction")
+        )
+        if current["status"] == "blocked":
+            descriptor = current.get("unblockDescriptor") or {}
+            check(isinstance(descriptor, dict))
+            check(
+                descriptor.get("owner") == "board"
+                and descriptor.get("action") == pause_message(hold)
+            )
+            check((folder / ("handoff-stop-" + change.fingerprint(hold)[:16] + ".json")).is_file())
+        host.vd.journal(directory, "reconcile", "started")
+        # recover revalidates the live intent, unanswered audit, owner, lead,
+        # source pins and binding under the same lock as operator recovery.
+        recover(host, board, cfg, current, folder, True)
+        host.audit(task["identifier"], "Resumed the original verified native question")
+        return True
 
 
 def notice(host, board, cfg, task, folder, event, details):
@@ -82,6 +195,15 @@ def pending(host, board, cfg, task, folder):
     for file in sorted(folder.glob("route-notice-*.json")):
         event = read(file)
         if not (folder / ("sent-" + file.name)).exists():
+            if event["id"].startswith("hold-"):
+                flag = folder / "hold.json"
+                if (
+                    not flag.is_file()
+                    or event["id"] != "hold-" + change.fingerprint(read(flag))[:16]
+                ):
+                    # The chat was busy and this particular hold has cleared.
+                    # Preserve the event without claiming it was sent.
+                    continue
             if notice(host, board, cfg, task, folder, event["id"], event["details"]):
                 finish.save(host, folder / ("sent-" + file.name), event)
             else:
@@ -92,12 +214,25 @@ def queue(host, folder, event, text):
     finish.save(host, folder / ("route-notice-" + event + ".json"), dict(id=event, details=text))
 
 
+def publish_pause(host, board, cfg, task, folder, hold):
+    """Reconcile the projection after an interruption between local and Board writes."""
+    event = "hold-" + change.fingerprint(hold)[:16]
+    queue(host, folder, event, pause_message(hold))
+    if (
+        hold.get("nativePause")
+        and task["status"] in ("backlog", "in_review")
+        and not ("observe" in hold and (folder / "native-intake/recovery/verified.json").exists())
+    ):
+        block_handoff(host, board, cfg, task, folder)
+
+
 def review_stop_record(folder, reason):
     """Only a driver that recorded its own terminal verdict can request an escalation."""
     if reason != INTERRUPTED:
         return None
-    message = str(UUID(read(folder / "request.json")["message"]))
-    path = folder / "native-history" / message / "review-stop.json"
+    base = original_native(folder)
+    message = base.name
+    path = base / "review-stop.json"
     if not path.is_file() or path.resolve() != path:
         return None
     record = read(path)
@@ -230,13 +365,12 @@ def block_handoff(host, board, cfg, task, folder):
     check(not board.call(path + "/interactions"))
     # A comment or an agent-owned unblock descriptor starts a new agent run.
     # There is no agent operation that can safely replay an uncertain driver.
-    action = (
-        "Delivery paused before engineering. Inspect the saved AI-DLC review and driver receipts. "
-        "Verify the original handoff before resuming. No sign-off is requested."
-    )
-    host.vd.journal(
-        folder, "handoff-stop-" + change.fingerprint(read(folder / "hold.json"))[:16], "started"
-    )
+    hold = read(folder / "hold.json")
+    action = pause_message(hold)
+    event = "handoff-stop-" + change.fingerprint(hold)[:16]
+    if (folder / (event + ".json")).exists():
+        return
+    host.vd.journal(folder, event, "started")
     board.call(
         path, "PATCH", dict(status="blocked", unblockDescriptor=dict(owner="board", action=action))
     )
@@ -332,7 +466,7 @@ def verify(host, board, cfg, task, folder):
     hold = read(folder / "hold.json")
     check(
         hold["reason"] == INTERRUPTED
-        and read(folder / "progress.json")["state"] == "native_transfer"
+        and read(folder / "progress.json")["state"] in ("native_transfer", "native_hold")
     )
     check(
         not any(
@@ -351,6 +485,13 @@ def verify(host, board, cfg, task, folder):
     base = folder / "native-history" / str(UUID(request["message"]))
     check(base.resolve() == base)
     stopped(read(base / "process.json")["pid"])
+    if "observe" in hold:
+        check(interrupted_state(folder) == dict(observe=hold["observe"]))
+        completed_turn(base)
+    if (base / "native-exit.json").exists():
+        exit_record = read(base / "native-exit.json")
+        check(exit_record["pid"] == read(base / "process.json")["pid"])
+        check(exit_record["outcome"] == "completed" and exit_record["code"] == 0)
     check((base / "native.md").read_text().strip())
     route = read(host.HERE / "decision-route.json")
     scope = workflow.current(Path(route["scope"]).parents[4])
@@ -836,6 +977,7 @@ def recover(host, board, cfg, task, folder, apply):
     finish.save(host, recovery / "previous-hold.json", pin["previous"])
     launch(host, directory, recovery, pin["message"])
     check(read(folder / "hold.json") == pin["previous"])
+    host.write(folder / "progress.json", dict(state="native_transfer", when=host.now()))
     (folder / "hold.json").unlink()
     return "Resuming " + task["identifier"] + " from its original question"
 
@@ -857,6 +999,9 @@ def launch(host, directory, recovery, message):
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+    # An automatic recovery is a direct child of the long-lived polling
+    # worker. Keep the handle so a failed recovery can be reaped and held.
+    transfer.handoff.PROCESSES[directory.parent.name] = proc
     finish.save(host, recovery / "process.json", dict(pid=proc.pid, message=message))
 
 

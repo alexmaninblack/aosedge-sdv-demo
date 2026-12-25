@@ -5,6 +5,7 @@
 import fcntl
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -25,6 +26,64 @@ from vision_execution import check, digest, read
 
 PROCESSES = {}
 ISSUES = "/api/issues/"
+
+
+def stop_owned(process):
+    """Reap only the direct child and the private session created by workflow.start."""
+    if process.poll() is not None:
+        return
+    pid = process.pid
+    try:
+        if os.getsid(pid) == pid == os.getpgid(pid):
+            # Keep the leader unreaped across both signals so its group ID
+            # cannot be recycled even if the leader exits before a helper.
+            os.killpg(pid, signal.SIGTERM)
+            time.sleep(1)
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except PermissionError:
+                # Darwin can report EPERM for an already exited group.
+                # Require the kernel to confirm that the child is gone.
+                if process.poll() is None:
+                    raise
+        else:
+            process.kill()
+    except ProcessLookupError:
+        pass
+    process.wait(timeout=10)
+
+
+def supervise(host, folder, process, *, soft=1800, grace=1800):
+    """Keep the original driver responsible through one bounded extension."""
+    try:
+        try:
+            code = process.wait(timeout=soft)
+        except subprocess.TimeoutExpired:
+            finish.save(host, folder / "native-wait.json", dict(pid=process.pid, when=host.now()))
+            code = process.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        stop_owned(process)
+        finish.save(
+            host,
+            folder / "native-exit.json",
+            dict(pid=process.pid, when=host.now(), outcome="expired", code=process.returncode),
+        )
+        raise ValueError("Native analysis exceeded its final deadline") from None
+    except BaseException:
+        # A failed receipt write or a cancelled driver must not orphan Codex.
+        stop_owned(process)
+        raise
+    finish.save(
+        host,
+        folder / "native-exit.json",
+        dict(
+            pid=process.pid,
+            when=host.now(),
+            outcome="completed" if code == 0 else "failed",
+            code=code,
+        ),
+    )
+    check(code == 0, "Inspect native exit")
 
 
 def wait(action, seconds=480):
@@ -285,6 +344,7 @@ class Run:
         return progress.exists() and read(progress)["state"] in (
             "waiting_for_workspace",
             "native_transfer",
+            "native_delayed",
         )
 
     def refresh(self):
@@ -340,9 +400,20 @@ class Run:
         self.host.audit(task["identifier"], self.scope.name)
         process = workflow.PROCESSES.get(self.scope.name)
         if process:
-            check(process.wait(timeout=1800) == 0, "Inspect native exit")
+            try:
+                supervise(self.host, self.native, process)
+            finally:
+                workflow.PROCESSES.pop(self.scope.name, None)
         else:
             pid = read(self.native / "process.json")["pid"]
+            exit_file = self.native / "native-exit.json"
+            if exit_file.exists():
+                receipt = read(exit_file)
+                check(
+                    receipt["pid"] == pid
+                    and receipt["outcome"] == "completed"
+                    and receipt["code"] == 0
+                )
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
@@ -380,6 +451,13 @@ def observe_launch(task, folder, request):
             os.kill(saved["pid"], 0)
         except ProcessLookupError as exc:
             raise ValueError("Inspect interrupted native transfer before resuming") from exc
+    base = folder / "native-history" / request["message"]
+    if (
+        directory == folder / "native-intake"
+        and (base / "native-wait.json").is_file()
+        and not (base / "native-exit.json").exists()
+    ):
+        return "native_delayed"
     return "native_transfer"
 
 
