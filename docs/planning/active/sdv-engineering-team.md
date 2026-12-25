@@ -3,10 +3,10 @@
 
 # SDV Lab engineering team and rollout plan
 
-- Status: Accepted direction. Phase 1.2 closed for Vision Pilot. Phase 1.3 is next.
-- Version: 1.5
+- Status: Phase 1.3 closed for Vision Pilot. Phase 1.4 is next.
+- Version: 1.6
 - Prepared: 2026-12-17
-- Updated: 2026-12-23
+- Updated: 2026-12-25
 - Owner: SDV Engineering Coordinator
 - First reference project: Vision Pilot
 
@@ -16,11 +16,11 @@ a platform change and a system feature. Keep product knowledge in project
 profiles and tools. Keep the rules for handoffs, independent verification,
 recovery and escalation common to all teams.
 
-**Current work.** [Specification integration](#phase-13-specification-integration) will
-connect one reviewed Vision Pilot candidate to all five project tabs.
-Start with AutoSpeed counts in SDV-205. Keep the candidate separate from
-the current product baseline. Portability remains open until another
-project uses the same process.
+**Current work.** [Reusable roles](#phase-14-reusable-roles) will compare
+Perception and Assessment assignments against the same team profile.
+The [five project tabs](#phase-13-specification-integration) now link four
+reviewed changes to their own evidence. Portability remains open until
+another project uses the same process.
 
 ```mermaid
 flowchart TD
@@ -293,8 +293,8 @@ source evidence separate from approval to activate a service.
 | --- | --- | --- |
 | 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
 | 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Closed for registered Vision Pilot requests](#phase-12-acceptance) on 23 December 2026 |
-| 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | [Next, starting with SDV-205](#phase-13-specification-integration) |
-| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | Planned |
+| 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | [Closed for four Vision Pilot candidates](#phase-13-specification-integration) on 25 December 2026 |
+| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | [Next, compare the assignments](#phase-14-reusable-roles) |
 | 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
 | 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
 | 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
@@ -356,13 +356,16 @@ qualification, the autonomy rate and a new installation remain open.
 
 ### Phase 1.3 specification integration
 
-**First example.** Follow SDV-205 from a saved Perception result to
-AutoSpeed counts by class. The existing [specification snapshot](../../development/engineering-checkpoint.md)
-has one historical result for VP-TC-07. Preserve it and the baseline
-review history. Use the existing PR 18 evidence without replaying the
-delivery or asking the owner to sign again.
+**25 December 2026 · SDV Engineering Coordinator.** Phase 1.3 closed for
+four independent Vision Pilot proposals. The
+[Paperclip plugin 0.8.0](https://github.com/alexmaninblack/vision-pilot-services/tree/b6f1883d53b80a4a3e60dfaca90a282cf327fb69/tools/paperclip-specification)
+links each proposal to its Git revision and test run. The original
+VP-TC-07 result and Baseline 1.0 review history remain separate.
 
-| Project tab | What a reader should be able to establish |
+**Reading a proposal.** Select SDV-205 in any tab to follow the saved
+Perception result through the AutoSpeed count by class.
+
+| Project tab | What a reader can check for SDV-205 |
 | --- | --- |
 | Use Cases | Why an engineer wants to inspect a saved result and distinguish an empty scene from unavailable detections. |
 | Requirements | Which proposed diagnostic behavior depends on VP-RQ-02. Keep the published-message contract and the new counting rule distinct. |
@@ -370,13 +373,49 @@ delivery or asking the owner to sign again.
 | Test Cases | How to exercise mixed classes, an empty scene, unavailable data and a malformed result. State expected outputs and the limits of synthetic checks. |
 | Test Results | Which exact commit and test run passed. Expose the report, log, QA, review, prior finding and PR alongside the verification scope. |
 
-**Exit check.** Starting at any tab, follow the linked records to the
-same reviewed candidate and back. Keep the Git specification revision,
-product commit and run identity visible together. A changed PR head
-must retain the old evidence without inheriting its pass. An offline
-diagnostic pass cannot mark the entire VP-TC-02 procedure as passed.
-Keep draft, merged and installed states separate. Repeat with SDV-197
-and then a new request to prove automatic updates.
+**Recorded results.** Each row starts at product revision `9bc39eaf`
+with 54 offline tests. The two counts show tests passed on the candidate
+and in the independent rerun of that same commit.
+
+| Request | Use case / requirement / test case | Draft and verified commit | Tests passed | QA / independent review |
+| --- | --- | --- | --- | --- |
+| SDV-205 · AutoSpeed counts | VP-UC-01 / VP-RQ-02 / VP-TC-02 | [18](https://github.com/alexmaninblack/vision-pilot-services/pull/18) · `6f3e52a1a` | 66 / 66 | SDV-214 / SDV-215 |
+| SDV-197 · Camera time offset | VP-UC-01 / VP-RQ-01 / VP-TC-01 | [17](https://github.com/alexmaninblack/vision-pilot-services/pull/17) · `772491f78` | 66 / 66 | SDV-203 / SDV-204 |
+| SDV-216 · Missing Assessment context | VP-UC-02 / VP-RQ-03 / VP-TC-03 | [19](https://github.com/alexmaninblack/vision-pilot-services/pull/19) · `403d32390` | 64 / 64 | SDV-222 / SDV-223 |
+| SDV-224 · Perception FP32 input size | VP-UC-01 / VP-RQ-02 / VP-TC-02 | [20](https://github.com/alexmaninblack/vision-pilot-services/pull/20) · [13458247e](https://github.com/alexmaninblack/vision-pilot-services/commit/13458247e08cb82c9b44fc2af6841f69ae10cf88) | 58 / 58 | SDV-231 / SDV-232 |
+
+**Exit evidence.** The first two records came from saved deliveries.
+SDV-216 and SDV-224 exercised automatic updates. In SDV-224 all five
+open tabs gained the proposal without a reload. Each linked to the other
+four, giving 20 directed links. Two successive GitHub observations
+updated the views while keeping the same commit and run identities.
+All four draft heads matched at the checkpoint. Isolated checks of a
+changed head and an unavailable lookup kept the earlier result attached
+only to its verified revision.
+
+**Recovery and limits.** SDV-216 required recovery of late analysis.
+SDV-224 resumed after the Engineering Lead handoff was added for
+conflicting design reviews. These cases demonstrate recovery. They
+leave the autonomy target open. The [source checkpoint](../../development/engineering-checkpoint.md)
+tests a new empty feed. A separate replay of retained evidence restored
+the four records and left them unchanged on a second pass. Git alone
+cannot restore private decisions. Each pass covers a specific offline
+diagnostic. Full procedure coverage, integration, installation and
+target acceptance remain open.
+
+### Phase 1.4 reusable roles
+
+Compare SDV-216 and SDV-224 first. For each step from request to reply,
+record the responsible role, assigned agent or tool, input, decision,
+output and fallback. Use the [assignment table](#assign-the-work) to
+identify implicit responsibilities and gaps in independence.
+
+**Exit check.** Demonstrate both paths with the same configured roles
+and handoff rules. Keep component differences in the project profile
+and tools. Trace technical returns to the Engineering Lead, preserve
+independent QA and review, and reserve DCO for the authorized signer.
+Record any manual repair for qualification in Phase 1.5. A new company
+and authorized bench work remain separate steps in 1.6 and 1.7.
 
 ### Assign the work
 
