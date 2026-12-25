@@ -20,6 +20,12 @@ def main():
     worker = ROOT / "deployment/vision-delivery/worker.py"
     if worker.is_file():
         subprocess.run([sys.executable, "-B", str(worker), "start"], check=True)
+        # Keep the optional, read-only Paperclip view separate from delivery.
+        monitor = ROOT / "workspaces/vision-specification-0.8.0/feed/monitor.py"
+        if monitor.is_file():
+            result = subprocess.run([sys.executable, "-IB", str(monitor), "start"])
+            if result.returncode:
+                print("Check the Vision specification monitor log.", file=sys.stderr)
     queue = ROOT / "workflow-queue"
     queue.mkdir(mode=0o700, exist_ok=True)
     evidence = ROOT / "evidence/workflow"

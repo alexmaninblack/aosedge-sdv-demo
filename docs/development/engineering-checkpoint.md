@@ -3,8 +3,9 @@
 
 # Verify engineering sources and the Vision Pilot specification
 
-Phase 1.2 adds request analysis, recovery and PR comparison to the
-Phase 1.1 delivery sources. Use two new checkouts on the development SSD. Keep the
+Phase 1.3 adds the five project tabs, live PR checks and the engineering
+path for late analysis and conflicting design advice. Use two new
+checkouts on the development SSD. Keep the
 original evidence, secrets and active installation separate. This procedure
 runs offline tests after checkout and dependency installation. It never
 starts a server, requests a model, creates an issue or deploys software.
@@ -16,9 +17,9 @@ reference tools are Python 3.12.14 and Node.js 26.0.0. Use a fresh directory
 and full history for each branch. The recovery test checks a source ancestor.
 
 ```sh
-git clone --single-branch --branch codex/sdv-engineering-phase-1-2 \
+git clone --single-branch --branch codex/sdv-engineering-phase-1-3 \
   https://github.com/alexmaninblack/aosedge-sdv-demo.git
-git clone --single-branch --branch codex/vision-specification-1-0 \
+git clone --single-branch --branch codex/vision-specification-phase-1-3 \
   https://github.com/alexmaninblack/vision-pilot-services.git
 python3.12 -m venv .check-env
 .check-env/bin/python -m pip install --only-binary=:all: \
@@ -27,8 +28,9 @@ python3.12 -m venv .check-env
   --vision vision-pilot-services
 ```
 
-For the earlier checkpoint, select `codex/sdv-engineering-phase-1-1` in
-the first clone command and follow the instructions in that revision.
+For earlier checkpoints, select `codex/sdv-engineering-phase-1-1` or
+`codex/sdv-engineering-phase-1-2` in the first clone command and follow
+the instructions in that revision. Both use the old Vision specification.
 Record the two printed commits. To repeat a recorded result, check out
 those commits in detached mode first. The [reference file](../../scripts/engineering/paperclip/reference.json)
 pins the Vision Git tree and canonical profile revision. A different
@@ -39,8 +41,8 @@ The [verification script](../../scripts/engineering/verify_checkpoint.py)
 checks the component paths, the Python module map, the six team entries
 and their tool references. Phase 1.2 maps 62 source files to 78 locations,
 including the host and coordinator copies of the catalog transport.
-The current map adds the Engineering Lead escalation module on the host,
-bringing the inventory to 63 source files at 79 locations.
+Phase 1.3 adds the Engineering Lead handoff and two host feed helpers,
+bringing the inventory to 65 source files at 81 locations.
 The verifier checks all three use cases, eight requirement contracts,
 three designs and eight test cases. The source
 suite and the separate seven-check VP-TC-07 replay overlap. Only that
@@ -49,8 +51,9 @@ the receipt against the clone revision and removes its scratch space.
 
 A passing result requires both checkouts to stay clean. Two additional
 catalog tests require installed server and UI bundles and are skipped.
-The script checks plugin JavaScript syntax without building the JSX
-view or installing the plugin. A source check does not verify a running
+The script checks version 0.8.0, JavaScript syntax, the plugin tests
+and an empty feed with a synthetic project binding. It builds no JSX
+bundle and installs no plugin. A source check does not verify a running
 Paperclip instance, a real model connection, a bench or a release.
 
 For a separate read-only comparison with current GitHub work, follow the
@@ -68,6 +71,35 @@ That check requires GitHub access. Open PRs can change its routing results.
 | Runtime | The [module map](../../scripts/engineering/paperclip/module-map.json) maps installed locations to source paths under `scripts/engineering`. Repeated locations can share a source file. |
 | Service inputs | [Compose template](../../scripts/engineering/paperclip/compose.yml.template), [offline runner](../../scripts/engineering/paperclip/runner.Dockerfile), [runner configuration](../../scripts/engineering/paperclip/runner.yml) and [model catalog](../../scripts/engineering/paperclip/codex-catalog/README.md). Treat these as installation inputs. Do not start them in a checkout. |
 | Third-party tools | Use the recorded AWS AI-DLC 2.11.5 release, Codex distribution and current provider. Verify the package digests in the reference file and runner recipe. The release archives, images and model credentials are separate inputs. |
+
+## Restore the five project tabs
+
+The [Vision plugin guide](https://github.com/alexmaninblack/vision-pilot-services/blob/b6f1883d53b80a4a3e60dfaca90a282cf327fb69/tools/paperclip-specification/README.md)
+describes the viewer package, the pinned SDK image and the host index.
+The source check above works without a project account, the private
+delivery archive or GitHub credentials after dependencies are installed.
+Use a private SSD staging directory for any replay. A new clone should
+start with an empty delivery history.
+
+On the reference Mac the module map places `monitor.py` and `refresh.py`
+under `workspaces/vision-specification-0.8.0/feed` relative to the local
+engineering home. Use the same layout for an isolated restore. Place
+the Vision checkout's `specification` and `tools/paperclip-specification`
+trees under `feed/source`. The two helpers expect the local delivery
+worker heartbeat, the project's private `feed/index.json` and a matching
+plugin snapshot. On an installed host, the workflow launcher starts
+the optional monitor after the delivery worker. A monitor failure logs
+a warning and leaves delivery available. The offline source check
+never starts these processes.
+
+For archive recovery, use a copy of the complete coordinator evidence,
+including the checked-out Git objects for each reviewed candidate.
+Restore the matching project binding and original records separately.
+Run the guide's one-shot sync against a private staging directory with
+`checkPullHeads` disabled. Compare the receipt digests and run IDs with
+the retained originals. Never copy decisions into a different company.
+Live PR checks use the local operator's read access to GitHub. Start
+only one writer for a given feed.
 
 ## Separate recovery and bench work
 

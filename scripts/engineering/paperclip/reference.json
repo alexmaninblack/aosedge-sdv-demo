@@ -6,8 +6,9 @@
   },
   "vision": {
     "repository": "alexmaninblack/vision-pilot-services",
-    "branch": "codex/vision-specification-1-0",
-    "tree": "3e0b3eabb0c7066570e1dd9dd0b872edbf3e3fb0"
+    "branch": "codex/vision-specification-phase-1-3",
+    "tree": "fb6c7e9fe243da67f7284e9384cbd2377e975437",
+    "plugin": "0.8.0"
   },
   "aidlc": {
     "version": "2.11.5",

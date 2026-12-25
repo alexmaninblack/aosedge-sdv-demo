@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from uuid import UUID
 
 ENG = Path(__file__).resolve().parent
 ROOT = ENG.parents[1]
@@ -50,7 +51,13 @@ def check_team(profile):
     modules = read(PC / "module-map.json")
     team = read(PC / "team.json")
     require(set(team) == set(profile["roles"].values()) | {"agent", "runner"}, "Role mismatch")
-    require(len(modules) == 79, "Unexpected module inventory")
+    require(len(modules) == 81, "Unexpected module inventory")
+    for module in ("monitor.py", "refresh.py"):
+        require(
+            modules.get("workspaces/vision-specification-0.8.0/feed/" + module)
+            == "paperclip/specification-feed/" + module,
+            "Missing specification feed helper",
+        )
     require(
         modules.get("deployment/vision-delivery/project_escalation.py") == "project_escalation.py",
         "Missing Engineering Lead escalation",
@@ -120,6 +127,20 @@ def check_trace(vision, profile):
     print("3 use cases, 8 contracts, 3 designs, 8 test cases", flush=True)
 
 
+def check_viewer(vision, version):
+    """Verify the complete source layout without loading a real plugin or owner's data."""
+    viewer = vision / "tools/paperclip-specification"
+    package = read(viewer / "package.json")
+    require(
+        package["version"] == version == "0.8.0"
+        and package["name"] == "@sdv-lab/vision-specification",
+        "Different specification plugin",
+    )
+    for name in ("view.jsx", "candidate.jsx", "sync-deliveries.mjs", "pull-heads.mjs"):
+        require((viewer / name).is_file(), f"Missing plugin source: {name}")
+    return viewer
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vision", type=Path, required=True)
@@ -137,6 +158,7 @@ def main():
     )
     check_team(profile)
     check_trace(vision, profile)
+    viewer = check_viewer(vision, ref["vision"]["plugin"])
     with directory(ROOT, root=ROOT / ".tmp") as tmp:
         env = dict(
             PATH=os.environ["PATH"],
@@ -163,8 +185,19 @@ def main():
             "unittest.main(module=None,argv=['unittest','test_connection','workflow.test_adapter'])",
         )
         run(PC, "node", "--test", "codex-catalog/test.mjs")
-        for file in ("manifest.js", "worker.js", "build.mjs"):
-            run(vision / "tools/paperclip-specification", "node", "--check", file)
+        for file in sorted(viewer.iterdir()):
+            if file.suffix in {".js", ".mjs"}:
+                run(viewer, "node", "--check", file.name)
+        run(viewer, "node", "--test", "candidates.test.mjs")
+        # A fresh workspace has no owner data, GitHub access or historical approvals.
+        index = tmp / "index.json"
+        archive = tmp / "archive"
+        archive.mkdir()
+        binding = dict(companyId=str(UUID(int=1)), projectId=str(UUID(int=2)))
+        index.write_text(json.dumps(dict(binding=binding, discoverFrom=1)))
+        run(viewer, "node", "sync-deliveries.mjs", archive, index, tmp)
+        feed = read(tmp / "delivery.json")
+        require(feed["binding"] == binding and feed["candidates"] == [], "Unexpected history")
         run(vision, python, "-IB", "tools/check.py")
         receipt = tmp / "recovery.json"
         run(vision, python, "-IB", "tools/verify_assessment_recovery.py", "--receipt", str(receipt))
