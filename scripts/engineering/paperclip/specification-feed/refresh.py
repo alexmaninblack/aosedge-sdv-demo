@@ -3,6 +3,7 @@
 """Run a single read-only projection while the local coordinator is active."""
 
 from datetime import datetime, timezone
+import fcntl
 from pathlib import Path
 import hashlib
 import json
@@ -32,19 +33,33 @@ def ready():
 
 
 def record(state):
+    """Report each check separately from the last change to its result."""
     target = HERE / "status.json"
-    if target.exists() and json.loads(target.read_bytes()).get("result") == state:
-        return
+    try:
+        previous = json.loads(target.read_bytes())
+        if not isinstance(previous, dict):
+            previous = {}
+    except (FileNotFoundError, ValueError):
+        previous = {}
+    now = datetime.now(timezone.utc).isoformat()
+    unchanged = previous.get("result") == state
+    success = now if state["status"] == "ready" else previous.get("lastSuccessAt")
+    current = {
+        "changedAt": previous.get("changedAt", now) if unchanged else now,
+        "checkedAt": now,
+        "lastSuccessAt": success,
+        "result": state,
+    }
     temp = HERE / "status.json.new"
-    temp.write_text(
-        json.dumps({"changedAt": datetime.now(timezone.utc).isoformat(), "result": state}, indent=2)
-        + "\n"
-    )
+    temp.write_text(json.dumps(current, indent=2) + "\n")
     temp.replace(target)
 
 
-if __name__ == "__main__" and ready():
-    os.umask(0o077)
+def project(lock):
+    """Validate the saved archive and replace the feed only after a successful scan."""
+    if not ready():
+        record({"status": "waiting"})
+        return
     try:
         subprocess.run(
             ["/opt/homebrew/bin/node", SYNC, CHANGES, HERE / "index.json", DIST],
@@ -53,6 +68,7 @@ if __name__ == "__main__" and ready():
             timeout=70,
             stdin=subprocess.DEVNULL,
             capture_output=True,
+            pass_fds=(lock.fileno(),),
         )
         record(
             {
@@ -62,4 +78,19 @@ if __name__ == "__main__" and ready():
         )
     except (OSError, subprocess.SubprocessError) as error:
         record({"status": "rejected", "error": type(error).__name__})
-        raise SystemExit(1)
+        raise SystemExit(1) from error
+
+
+def main():
+    os.umask(0o077)
+    # Keep the writer lease in Node too. A monitor or wrapper can exit mid-scan.
+    with (HERE / "writer.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        project(lock)
+
+
+if __name__ == "__main__":
+    main()

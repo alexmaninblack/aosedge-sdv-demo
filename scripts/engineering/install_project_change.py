@@ -208,6 +208,18 @@ def retired_routes(root, manifest):
     return retired
 
 
+def feed_helpers(root):
+    """Upgrade an existing optional feed without provisioning a new project."""
+    directory = root / "workspaces/vision-specification-0.8.0/feed"
+    if not (directory / "index.json").is_file():
+        return {}
+    check(directory.resolve() == directory)
+    return {
+        directory / name: (HERE / "paperclip/specification-feed" / name).read_bytes()
+        for name in ("monitor.py", "refresh.py")
+    }
+
+
 def configure(root, evidence, project_name):
     """Update only scoped tools and revision-checked instructions. Keep a rollback copy."""
     os.umask(0o077)
@@ -251,6 +263,7 @@ def configure(root, evidence, project_name):
         check(entry(role)["content"] == text)
 
     data = {rt / "team.json": (json.dumps(team, indent=2) + "\n").encode()}
+    data[rt / "host.py"] = (HERE / "paperclip/vision-delivery/host.py").read_bytes()
     for stem in (
         "vision_decision_host",
         "vision_decisions",
@@ -329,11 +342,17 @@ def configure(root, evidence, project_name):
         at / "vision-execution/binding.json",
     ):
         manifest[str(path.relative_to(root))] = vd.digest(path.read_bytes())
+    # Include the reader in the same backup and rollback. It is optional and its
+    # availability must not become a prerequisite for agent work.
+    helpers = feed_helpers(root)
+    data.update(helpers)
     for path, content in data.items():
         check(path.resolve() == path)
         if path.suffix == ".py":
             compile(content, str(path), "exec")
-        manifest[str(path.relative_to(root))] = vd.digest(content)
+        key = str(path.relative_to(root))
+        if path not in helpers or key in manifest:
+            manifest[key] = vd.digest(content)
     data[reg] = (json.dumps(manifest, indent=2) + "\n").encode()
     # Preserve unchanged Paperclip tools, connection configuration and file metadata.
     data = {p: raw for p, raw in data.items() if not p.exists() or p.read_bytes() != raw}
@@ -371,6 +390,7 @@ def configure(root, evidence, project_name):
             check(path.read_bytes() == expected)
             path.unlink()
         host.installed()
+        check(all(path.read_bytes() == raw for path, raw in helpers.items()))
         for role, (item, body) in instructions.items():
             if item["content"] != body:
                 entry(role, item["revision"]["id"], body)

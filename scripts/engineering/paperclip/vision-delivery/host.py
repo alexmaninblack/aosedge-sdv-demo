@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 maninblack
+# SPDX-FileCopyrightText: 2026 EPAM Systems, Inc.
 # SPDX-License-Identifier: MIT
 """M5 host for the coordinator's scoped Vision actions. No generic command API."""
 
@@ -22,11 +23,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TOOLS = HERE / "release/scripts/engineering"
 sys.path[:0] = [str(TOOLS), str(HERE)]
-import vision_delivery as vd
-import vision_qa as qa
-import coordinator_delivery as mcp
-import vision_dispatch
-import vision_decision_host
+# The isolated host resolves these from its registered release and local tool tree.
+import vision_delivery as vd  # noqa: E402
+import vision_qa as qa  # noqa: E402
+import coordinator_delivery as mcp  # noqa: E402
+import vision_dispatch  # noqa: E402
+import vision_decision_host  # noqa: E402
 
 EVIDENCE = ROOT / "evidence/coordinator/SDV-DELIVERY-001"
 REG = HERE / "registry"
@@ -51,6 +53,32 @@ def installed():
     pins = vd.read(REG / "files.json")
     for name, pin in pins.items():
         vd.require(vd.digest((ROOT / name).read_bytes()) == pin, "Local installation changed")
+
+
+def ensure_specification_feed():
+    """Reconcile the optional local reader after startup and on every healthy poll."""
+    directory = ROOT / "workspaces/vision-specification-0.8.0/feed"
+    monitor = directory / "monitor.py"
+    try:
+        if not monitor.is_file():
+            return
+        # A PID file survives a crash. Only a held lease identifies a live reader.
+        with (directory / "projection.lock").open("a") as probe:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+        # Release the probe first. The reader arbitrates overlapping start requests.
+        subprocess.run(
+            [sys.executable, "-IB", str(monitor), "start"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+            timeout=6,
+        )
+        audit("specification", "monitor started")
+    except (OSError, subprocess.SubprocessError) as error:
+        audit("specification", "retry on next healthy poll: " + type(error).__name__)
 
 
 def optional(board, path):
@@ -333,8 +361,12 @@ def enrolled(board):
 
 def main():
     os.umask(0o077)
-    lock = (HERE / "log/worker.lock").open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (HERE / "log/worker.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        serve()
+
+
+def serve():
     board = None
     halt = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: halt.set())
@@ -357,6 +389,8 @@ def main():
             count = None
         write(HERE / "log/status.json", {"time": now(), "state": status, "pid": os.getpid(),
               "active": count, "release": "f004bd2"})
+        if status == "ready" and not halt.is_set():
+            ensure_specification_feed()
         halt.wait(10 if status == "ready" else 45)
 
 

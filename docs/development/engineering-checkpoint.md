@@ -89,10 +89,35 @@ engineering home. Use the same layout for an isolated restore. Place
 the Vision checkout's `specification` and `tools/paperclip-specification`
 trees under `feed/source`. The two helpers expect the local delivery
 worker heartbeat, the project's private `feed/index.json` and a matching
-plugin snapshot. On an installed host, the workflow launcher starts
-the optional monitor after the delivery worker. A monitor failure logs
-a warning and leaves delivery available. The offline source check
-never starts these processes.
+plugin snapshot. The offline source check never starts these processes.
+
+### Recover the five specification tabs
+
+The delivery host checks for the optional monitor after every healthy
+poll, including its first poll after a direct restart, upgrade or rollback.
+The workflow launcher can also request a start. Only one monitor can hold
+`feed/projection.lock`. A leftover PID file alone cannot prevent recovery.
+The monitor follows one host process and exits when that host goes away.
+The replacement host checks again on its next healthy poll if an old
+monitor is still finishing. The installer backs up both helpers when
+upgrading a configured feed. A failed view update leaves delivery available.
+
+The first scan reads the saved project records, including deliveries
+completed during an outage. Subsequent scans run about 15 seconds after
+the previous scan. The writer holds `feed/writer.lock` through the Node
+process. A concurrent scan skips that turn. A failed validation preserves
+the previous published generation. A scan never submits a chat message,
+requests a signature or starts engineering, QA or review work.
+
+Use `feed/status.json` to distinguish an unchanged result from a stopped
+monitor. `checkedAt` records the most recent attempt, `lastSuccessAt` the
+last successful scan and `changedAt` the last change in the result.
+`waiting` means a prerequisite is unavailable. For `rejected`, check
+the saved evidence and the project binding. Inspect `feed/projection.log`
+and `deployment/vision-delivery/log/worker.log` if checks stop advancing.
+Do not delete the lock files or resubmit the task. Confirm that the five
+tabs link the same issue, verified commit and QA run. Check the displayed
+PR HEAD independently of the scan status.
 
 For archive recovery, use a copy of the complete coordinator evidence,
 including the checked-out Git objects for each reviewed candidate.

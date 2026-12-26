@@ -16,21 +16,23 @@ LOCK = HERE / "projection.lock"
 SCRIPT = HERE / "refresh.py"
 
 
-def active():
+def owner():
+    """A replacement delivery process must supervise its own generation."""
     try:
         info = json.loads(HEARTBEAT.read_bytes())
         pid = int(info["pid"])
-        if pid < 2 or time.time() - HEARTBEAT.stat().st_mtime > 180:
-            return False
+        if pid < 2 or not 0 <= time.time() - HEARTBEAT.stat().st_mtime <= 180:
+            return None
         os.kill(pid, 0)
-        return True
+        return pid
     except (OSError, KeyError, ValueError, TypeError):
-        return False
+        return None
 
 
 def main():
     os.umask(0o077)
-    if not active():
+    host = owner()
+    if host is None:
         raise SystemExit("Local delivery host is not active.")
     if sys.argv[1:] == ["start"]:
         env = dict(
@@ -69,11 +71,14 @@ def main():
         lock.truncate()
         lock.write(str(os.getpid()) + "\n")
         lock.flush()
-        while active():
-            subprocess.run([sys.executable, "-IB", SCRIPT], check=False)
+        while owner() == host:
+            try:
+                subprocess.run([sys.executable, "-IB", SCRIPT], check=True, timeout=80)
+            except (OSError, subprocess.SubprocessError) as error:
+                print("Projection failed, retrying:", type(error).__name__, file=sys.stderr)
             for _ in range(15):
                 time.sleep(1)
-                if not active():
+                if owner() != host:
                     return
 
 
