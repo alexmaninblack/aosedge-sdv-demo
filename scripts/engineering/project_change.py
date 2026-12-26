@@ -219,33 +219,63 @@ def reply_metadata(row):
     return dict(replyLanguage=matches[0]) if len(matches) == 1 else {}
 
 
-def actionable(body, project_name=""):
-    """Conservative admission filter. The coordinator and lead still assess meaning."""
-    text = " ".join(body.casefold().split())
-    if project_name:
-        text = re.sub(r"^" + re.escape(project_name.casefold()) + r"[ ,:!—-]+", "", text)
-    require(15 <= len(text) <= 6000 and not any(x in body for x in ("?", "？", chr(96), "> ")))
-    require(
-        not re.search(
-            r"\b(?:do not (?:start|implement|change|proceed|add|edit)|no (?:changes|edits|action)|discussion only|don't (?:start|implement|change)|"
+def hold_requested(text):
+    """Distinguish a local preservation constraint from a hold on the entire request."""
+    # "Pass the original exception through unchanged" constrains the implementation.
+    # Match the entire local phrase. A separate hold anywhere still takes precedence.
+    text = re.sub(
+        r"\b(?:пропускай|передай|передавай|верни|возвращай|оставь|сохрани) "
+        r"(?:(?:исходн|текущ|существующ)\w* )?"
+        r"(?:исключени\w*|ошибк\w*|значени\w*|сообщени\w*|результат\w*|формат\w*)"
+        r"(?: [a-z_]\w*)? без изменений\b",
+        " ",
+        scope.visible_words(text),
+    )
+    return bool(
+        re.search(
+            r"\b(?:(?:do not|don't|never) (?:start|implement|change|proceed|add|edit)|"
+            r"no (?:changes|edits|action)|discussion only|"
             r"only (?:discuss|explain|plan)|for discussion|hypothetical|cancel|hold off|"
             r"без изменен\w*|только (?:обсудим|обсуждаем|план)|ничего не (?:меня\w*|дела\w*)|не (?:начина\w*|"
             r"реализу\w*|запуска\w*|меня\w*)|отмен\w*|передумал\w*|представим|допустим)\b",
             text,
         )
     )
+
+
+def actionable(body, project_name=""):
+    """Accept direct prose with inline names, never a question or quoted instruction."""
+    require(len(body) <= 6000, "Request exceeds the intake limit.")
+    require(not re.search(r"[?？]", body), "The message contains a question.")
+    require(
+        not re.search(r"(?m)^\s*(?:>|~~~)|> ", body),
+        "Quoted blocks and fenced examples are read-only.",
+    )
+    text = " ".join(scope.prose(body).casefold().split())
+    require(
+        "`" not in scope.INLINE_NAME.sub("", text),
+        "Only single inline technical names are supported inside backticks.",
+    )
+    if project_name:
+        text = re.sub(r"^" + re.escape(project_name.casefold()) + r"[ ,:!—-]+", "", text)
+    require(len(text) >= 15, "The change request is too short.")
+    require(
+        not hold_requested(text),
+        "The message requests discussion, cancellation or a hold.",
+    )
     require(
         re.search(
             r"^(?:(?:ok(?:ay)?|please|давай(?:те)?|пожалуйста|ок(?:ей)?)[ ,:!—-]+)*"
             r"(?:add|implement|make|fix|change|update|support|improve|enable|create|"
             r"i (?:want|need|would like) (?:you to |to )?(?:add|implement|change|update|fix|improve|make|see|show|display)|"
-            r"reject|prevent|отклоня\w*|"
-            r"добав\w*|измени\w*|реализ\w*|исправ\w*|сдела\w*|обнов\w*|внедри\w*|"
+            r"reject|prevent|"
+            r"(?:отклоняй|добавь|измени|реализуй|исправь|сделай|обнови|внедри)(?:те)?|"
+            r"(?:давай(?:те)?[ ,:!—-]+)(?:добавим|изменим|реализуем|исправим|сделаем|обновим|внедрим)|"
             r"(?:я )?хочу,? (?:внести|добавить|изменить|исправить|реализовать|чтобы|видеть)|"
             r"нужно (?:добавить|изменить|исправить|сделать|обновить))\b",
             text,
         ),
-        "No clear change instruction",
+        "No clear change instruction.",
     )
 
 
@@ -487,10 +517,8 @@ def analyze(profile, draft, msg, catalog, interpretation=None):
     body = msg["body"]
     try:
         actionable(body, profile["name"])
-    except ValueError:
-        return dict(
-            route="answer", reason="No direct change instruction. Keep the conversation read-only."
-        )
+    except ValueError as exc:
+        return dict(route="answer", reason=f"{exc} Keep the conversation read-only.")
     plan = intake.outline(profile, draft, body, interpretation)
     contracts = [
         {"id": row["id"], "title": row["title"], "contract": row["contract"]}

@@ -176,6 +176,7 @@ def cited(numbers, text):
 
 
 def outline(profile, draft, text, interpretation=None):
+    text = scope.prose(text)
     result = selection(profile, draft, text, interpretation)
     names = result["topics"]
     if not names:
@@ -349,7 +350,7 @@ def automated(request):
 
 def verified_addition(profile, request):
     """Derive a single allowed diagnostic name again, including on isolated worker resumption."""
-    text = request["text"]
+    text = scope.prose(request["text"])
     require(
         automated(request) and not restricted(text) and diagnostic(text),
         "No delegated diagnostic grant.",

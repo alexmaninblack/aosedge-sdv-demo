@@ -13,6 +13,21 @@ def require(ok, reason="Invalid scope. Verify the pinned module, lines and owner
         raise ValueError(reason)
 
 
+# Inline names are data. Never unwrap a quoted sentence into an instruction.
+INLINE_NAME = re.compile(r"(?<![\w`])`([\w][\w./:+-]{0,159})`(?![\w`])")
+EMPHASIS = re.compile(r"(?<![\w`])(\*\*|__|\*|_)([^\s*_][^*\n]{0,255}?)\1(?![\w`])")
+
+
+def prose(body):
+    """Read emphasis in owner prose without changing the authenticated message."""
+    return EMPHASIS.sub(r"\2", body)
+
+
+def visible_words(text):
+    """Include formatted words in prohibitions. Never use this view to grant authority."""
+    return INLINE_NAME.sub(r"\1", text).replace("’", "'")
+
+
 def language(body, preference=None):
     """Use a direct reply instruction ahead of a conversational preference or the request."""
     require(preference in (None, "Russian", "English"))
@@ -20,7 +35,7 @@ def language(body, preference=None):
         r"\b(?:reply|respond|answer|write back|chat|ответь|отвечай|отвечайте|ответ|пиши|общайся)"
         r"(?:\s+(?:here|please|to me|мне|здесь|в чате|со мной|пожалуйста)){0,3}"
         r"\s+(?:in |на |по[- ])?(english|russian|английск\w*|русск\w*)\b",
-        body.casefold(),
+        prose(body).casefold(),
     )
     if explicit:
         return "English" if explicit[-1].startswith(("eng", "анг")) else "Russian"
@@ -29,7 +44,9 @@ def language(body, preference=None):
 
 def offline_request(body):
     """Require a direct, affirmative draft instruction and an offline boundary."""
-    text = " ".join(body.casefold().split())
+    text = " ".join(prose(body).casefold().split())
+    visible = visible_words(text)
+    instruction = INLINE_NAME.sub("#", text)
     pr = r"(?:draft (?:pr|pull request)|чернов(?:ой|ик) (?:pr|пулл-реквеста?))"
     positive = (
         r"(?:^|[.!;]\s+)(?:please |пожалуйста,? )?(?:(?:after|после) dco,? )?"
@@ -38,15 +55,15 @@ def offline_request(body):
         + r"(?: (?:after|после) dco| с офлайн-проверками)?(?:[.!]|$)"
     )
     return bool(
-        re.search(r"\b(?:offline|офлайн\w*|оффлайн\w*)\b", text)
-        and re.search(positive, text)
+        re.search(r"\b(?:offline|офлайн\w*|оффлайн\w*)\b", instruction)
+        and re.search(positive, instruction)
         and not re.search(
             r"\b(?:do not|don['’]t|never|no|without|не|без)\b[^.!;]{0,80}"
             r"\b(?:offline|офлайн\w*|оффлайн\w*|publish\w*|publication|push\w*|open\w*|sign\w*|dco|pr|pull request|публику\w*|"
             r"откры\w*|откро\w*|чернов\w*|подпис\w*|пуш\w*)\b",
-            text,
+            visible,
         )
-        and not re.search(r"(?i)\b(?:skip|bypass|пропусти|обойди)\b|[?？]", text)
+        and not re.search(r"(?i)\b(?:skip|bypass|пропусти|обойди)\b|[?？]", visible)
     )
 
 

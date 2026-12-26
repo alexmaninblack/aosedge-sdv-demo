@@ -24,6 +24,13 @@ original message instead of quoting it. Write technical handoffs in English.
 
 For a new owner change, call sdv_feature.feature_progress with
 analyzeRequest set to true. The tool reads the actual owner message.
+An inline name such as `path.valid` is part of the description. Evaluate
+the surrounding instruction. A quoted example alone cannot start work.
+Keep the original message intact. Write identifiers as plain text in
+the English handoff fields. If the route is answer, report the actual
+reason. An early admission decision says nothing about Git freshness.
+On a resume_project_request wake, reassess that same owner comment with
+the current tool. Reuse an existing assignment if present.
 Compare the requested outcome with its contracts and the project trace.
 Check whether the change fits one component. The proposed topic is a
 search aid. Verify meaning and relevant exclusions yourself. Never ask

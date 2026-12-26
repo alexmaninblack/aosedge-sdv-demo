@@ -93,10 +93,12 @@ def execute(context, name, args):
             check(
                 args["analyzeRequest"] is True and set(args) <= {"analyzeRequest", "interpretation"}
             )
-            try:
-                change.actionable(msg["body"], profile["name"])
-            except ValueError:
+        try:
+            change.actionable(msg["body"], profile["name"])
+        except ValueError:
+            if name == STATUS and "analyzeRequest" in args:
                 return change.analyze(profile, info["draft"], msg, {})
+            raise
         catalog = catalogs.refresh(HERE, run, msg)
     if name == STATUS and "analyzeRequest" in args:
         result = change.analyze(profile, info["draft"], msg, catalog, args.get("interpretation"))
@@ -129,7 +131,6 @@ def execute(context, name, args):
         )
     if name == STATUS and set(args) == {"inspectComponent"}:
         owner = change.source(cfg, chat, project, run, api("issues/" + cfg["chat"] + "/comments"))
-        change.actionable(owner["body"], profile["name"])
         check(change.scope.offline_request(owner["body"]))
         component = args["inspectComponent"]
         data = change.catalog_component(profile, info["draft"], catalog, component)

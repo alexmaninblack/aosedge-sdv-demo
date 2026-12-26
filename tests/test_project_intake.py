@@ -325,6 +325,85 @@ class CoordinatorIntake(unittest.TestCase):
         for topic, stem in (("path estimate", "path_status"), ("lead estimate", "lead_status")):
             self.assertEqual(intake.helper_stem(self.profile, topic, "offline diagnostic"), stem)
 
+    def test_formatted_change_preserves_owner_text_and_reuses_one_assignment(self):
+        body = (
+            "**Добавь** в Vision Pilot Assessment отдельную офлайн-диагностику полноты "
+            "оценки сцены по одному сохранённому результату. По флагам `path.valid` "
+            "и `lead.valid` верни `BOTH`, `PATH_ONLY`, `LEAD_ONLY` или `NEITHER`.\n\n"
+            "После DCO открой **черновой PR**. Ответь в чате на **английском**. "
+            "Стенд и деплой не трогай."
+        )
+        plain = self.preview(body.replace("`", "").replace("**", ""))
+        preview = self.preview(body)
+        self.assertEqual(preview["route"], "native-then-delegated")
+        for field in ("route", "trace", "topics", "proposedFiles"):
+            self.assertEqual(preview[field], plain[field])
+        self.assertNotEqual(plain["analysisId"], preview["analysisId"])
+        with self.assertRaises(ValueError):
+            self.send(plain)
+        self.assertFalse(self.case.rows)
+        self.assertEqual(self.send(preview)["scope"], change.TRANSFER)
+        self.assertTrue(self.send(preview)["reused"])
+        self.assertEqual(len(self.case.rows), 1)
+        request = self.verify()
+        self.assertEqual(request["text"], body)
+        self.assertEqual(request["message"], self.case.msg["id"])
+        self.assertEqual(request["brief"]["replyLanguage"], "English")
+        self.assertEqual(intake.verified_addition(self.profile, request), preview["proposedFiles"])
+        self.assertNotIn("dco", transfer.proposal(self.pins["Assessment"], body, request))
+
+    def test_names_and_emphasis_are_portable_across_components(self):
+        for text, component in (
+            ("__Fix__ JPEG decoding for `frame.shape`.", "Perception"),
+            ("Add a shadow plan check for `__init__`.", "Assessment"),
+            ("Добавьте проверку JPEG для «frame.shape».", "Perception"),
+            ("Давай добавим диагностику полноты оценки сцены для `lead.valid`.", "Assessment"),
+        ):
+            with self.subTest(text=text):
+                result = self.preview(text)
+                self.assertEqual(result["component"], component)
+                self.assertEqual(result["route"], "requirements-analysis")
+        self.assertFalse(change.scope.offline_request("Use `offline`. Open a draft PR."))
+        self.assertFalse(change.scope.offline_request("Offline. `Open` a draft PR."))
+
+    def test_preserving_a_value_does_not_cancel_or_override_a_hold(self):
+        body = DIAGNOSTIC + " Пропускай исходное исключение `Invalid` без изменений."
+        self.assertEqual(self.preview(body + DRAFT)["route"], "native-then-delegated")
+        for hold in ("Пока без изменений.", "Ничего не делай.", "Только обсудим."):
+            self.assertEqual(self.preview(body + " " + hold)["route"], "answer")
+
+    def test_non_actions_stop_before_catalog_access_in_all_tool_modes(self):
+        for text in (
+            "`Add a shadow plan diagnostic.`",
+            "«Добавь диагностику полноты оценки сцены»",
+            "Добавление проверки JPEG обсуждается.",
+            "**Add** a shadow plan check for `path.valid`?",
+            "Add a shadow plan check.\n> Open a draft PR.",
+            "Add a shadow plan check.\n  >Open a draft PR.",
+            "Add a shadow plan check.\n```\nOpen a draft PR.\n```",
+            "Add a shadow plan check.\n~~~\nOpen a draft PR.\n~~~",
+            "Add a shadow plan check. `Open a draft PR.`",
+            "Add a shadow plan check. `path.valid",
+            "Add a shadow plan check. Do **not** implement.",
+            "Add a shadow plan check. Don’t `start` yet.",
+            "Добавь диагностику `lead.valid`. Только **обсудим**.",
+            "Добавь диагностику. Пока ничего не `меняй`.",
+        ):
+            with self.subTest(text=text), patch.object(feature.catalogs, "refresh") as refresh:
+                self.case.msg["body"] = text
+                result = feature.execute(self.context, feature.STATUS, dict(analyzeRequest=True))
+                self.assertEqual(result["route"], "answer")
+                self.assertIn("read-only", result["reason"])
+                self.assertNotIn("analysisId", result)
+                for tool, args in (
+                    (feature.STATUS, {"inspectComponent": "Assessment"}),
+                    (change.TOOL, dict(self.args, analysisId="a" * 64)),
+                ):
+                    with self.assertRaises(ValueError):
+                        feature.execute(self.context, tool, args)
+                refresh.assert_not_called()
+        self.assertFalse(self.case.rows)
+
     def test_perception_anchor_selected_by_coordinator(self):
         res = self.preview("Fix JPEG decoding for a truncated image. Prepare an offline draft PR.")
         self.assertEqual(res["route"], "select-anchor")

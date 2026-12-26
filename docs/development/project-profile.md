@@ -107,6 +107,27 @@ The command works offline and leaves the company configuration unchanged.
 
 ## Phase 1.2 request analysis
 
+### How the coordinator reads a change request
+
+The owner can write **Add** a check for `path.valid` and `lead.valid` in
+the ordinary chat. Emphasis, paragraph breaks and single inline technical
+names are supported. A question, a quotation of a command, a code block,
+unmatched backticks or a cancellation stays in chat. The coordinator
+explains why before any catalog refresh or assignment. A request to
+pass an exception through unchanged constrains the implementation.
+An explicit hold on the work still stops the entire request.
+
+The coordinator, catalog reader and delivery worker use the same admission
+rule. Formatting is interpreted for classification only. The original
+owner, message ID, exact text and session remain bound to the analysis.
+A literal cannot grant draft publication. An explicit offline draft
+instruction, independent reviews and the owner's separate DCO decision
+still apply. After a routing repair, resume the original unedited message
+only while it is the latest owner request. Reconcile any existing task
+before resuming. Never copy a request into a new owner comment.
+
+### Map the outcome to the project
+
 Describe the outcome you want in the coordinator chat.
 For example, “Add a diagnostic that reports whether the shadow plan is
 available.” The coordinator should explain that Assessment owns the
