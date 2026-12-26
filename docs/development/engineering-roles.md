@@ -3,13 +3,58 @@
 
 # Who delivers a Vision Pilot change?
 
-**Phase 1.4 · 25 December 2026 · local implementation.** The same team
-delivered two offline diagnostic additions at the
-[previous checkpoint](engineering-checkpoint.md). The new
-[role policy](#how-the-local-policy-works) keeps that team and limits
-repeated analysis. Live delivery results must be recorded separately.
+**26 December 2026 · Phase 1.4 closed for offline additions.** Perception
+and Assessment used the same team. See the [live delivery results](#live-delivery-results)
+for the current assignments or the [earlier comparison](#what-the-two-requests-prove)
+for the reasons behind the [role policy](#how-the-local-policy-works).
+
+## Live delivery results
+
+| Work | Perception · SDV-233 | Assessment · SDV-241 |
+| --- | --- | --- |
+| Observable behavior | Check both saved image shapes after JPEG decoding. | Classify a saved scene only after validating the complete Assessment. |
+| Trace | VP-UC-01 → VP-RQ-02 → Perception input and models → VP-TC-02 | VP-UC-02 → VP-RQ-04 → Assessment interfaces → VP-TC-04 |
+| Project scope / coordinator readiness | SDV-234 / SDV-235 | SDV-242 / SDV-243 |
+| Implementation | SDV-236 | SDV-244 |
+| Unsigned QA / independent review | SDV-237 / SDV-238 | SDV-245 / SDV-246 |
+| Commit QA / independent review | SDV-239 / SDV-240 | SDV-247 / SDV-248 |
+| QA challenge | Reject a height of 720.0 in either position. Check a valid pair after an invalid one. | Classify a clear road with an invalid path as LEAD_ONLY. Reject infinite timing before using either flag. Check recovery. |
+| Result | [Draft 21](https://github.com/alexmaninblack/vision-pilot-services/pull/21) · 59 passing tests on `1e976bc2f`, repeated by QA | [Draft 22](https://github.com/alexmaninblack/vision-pilot-services/pull/22) · 65 passing tests on `abbd34bb9`, repeated by QA |
+
+Each delivery had nine linked Paperclip runs. The coordinator took the
+request, assessed readiness and returned the result. The lead checked
+scope. The engineer implemented the change. QA and review each ran twice.
+The five Codex agents used the configured models and reasoning levels.
+The registered process runner remained available for protocol checks.
+The delivery worker and the QA tool executed the candidate tests.
+
+AWS AI-DLC parked at Requirements Analysis. Paperclip recorded subsequent
+work separately. Each design used five delegated sessions. Product wrote
+the story. One architect session covered domain, units and contracts.
+Another covered functional and nonfunctional design. A planner sequenced
+delivery and an independent reviewer assessed the complete design.
+Both leads recorded no platform impact. No clarification, platform
+consultation or arbitration was needed. These are launch records for the
+specialists. The earlier requests needed more work and do not provide a
+like-for-like cost comparison.
+
+**Keep distinct decisions.** The coordinator owns routing. The lead owns
+repository impact, including overlap with open drafts. Reuse that decision
+unless the inputs or findings change. Keep mechanical digest checks in
+tools. QA challenges coverage and the reviewer independently evaluates
+the exact change. An additional permanent project agent is unnecessary
+for these two paths.
+
+**Track support separately.** Each tree required one owner DCO. The
+Assessment count excludes the early rejected intake. A repair resumed
+the original message. A second repair restored the missing specification
+record after delivery. The [qualification plan](../planning/active/sdv-engineering-team.md#phase-15-qualification)
+covers both failures.
 
 ## What the two requests prove
+
+**Earlier comparison, 25 December 2026.** This section records the
+pre-policy evidence from the [previous checkpoint](engineering-checkpoint.md).
 
 | | Assessment · SDV-216 | Perception · SDV-224 |
 | --- | --- | --- |
@@ -221,7 +266,8 @@ delivery nor establishes authenticity of a substituted archive.
 Paperclip run metadata, the owner interaction count and the original
 chat messages were checked separately against the local board.
 
-**Decision.** Keep the [reusable roles checkpoint](../planning/active/sdv-engineering-team.md#phase-14-reusable-roles)
-open. Both past deliveries needed intervention before signing.
-Next, observe the policy on two new live requests, one per component,
-with independent review and a single DCO on each accepted tree.
+**Historical decision, 25 December 2026.** The earlier deliveries needed
+intervention before signing. They prompted the two fresh requests recorded
+in [live delivery results](#live-delivery-results). For the closure check
+use the Phase 1.4 configuration and the SDV-241 and SDV-233 directories.
+Use the earlier profile and its registration for the older comparison.

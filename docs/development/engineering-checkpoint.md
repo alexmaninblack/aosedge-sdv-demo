@@ -3,8 +3,9 @@
 
 # Verify engineering sources and the Vision Pilot specification
 
-Phase 1.3 adds the five project tabs, live PR checks and the engineering
-path for late analysis and conflicting design advice. Use two new
+Phase 1.4 adds the shared role policy, request handling for inline
+field names and recovery of the five specification tabs after restart.
+The Vision specification stays at version 0.8.0. Use two new
 checkouts on the development SSD. Keep the
 original evidence, secrets and active installation separate. This procedure
 runs offline tests after checkout and dependency installation. It never
@@ -17,7 +18,7 @@ reference tools are Python 3.12.14 and Node.js 26.0.0. Use a fresh directory
 and full history for each branch. The recovery test checks a source ancestor.
 
 ```sh
-git clone --single-branch --branch codex/sdv-engineering-phase-1-3 \
+git clone --single-branch --branch codex/sdv-engineering-phase-1-4 \
   https://github.com/alexmaninblack/aosedge-sdv-demo.git
 git clone --single-branch --branch codex/vision-specification-phase-1-3 \
   https://github.com/alexmaninblack/vision-pilot-services.git
@@ -28,7 +29,8 @@ python3.12 -m venv .check-env
   --vision vision-pilot-services
 ```
 
-For earlier checkpoints, select `codex/sdv-engineering-phase-1-1` or
+To reproduce Phase 1.3, select `codex/sdv-engineering-phase-1-3` in the
+first command and retain the same Vision branch. For older checkpoints, select `codex/sdv-engineering-phase-1-1` or
 `codex/sdv-engineering-phase-1-2` in the first clone command and follow
 the instructions in that revision. Both use the old Vision specification.
 Record the two printed commits. To repeat a recorded result, check out
@@ -43,7 +45,7 @@ and their tool references. Phase 1.2 maps 62 source files to 78 locations,
 including the host and coordinator copies of the catalog transport.
 Phase 1.3 adds the Engineering Lead handoff and two host feed helpers,
 bringing the inventory to 65 source files at 81 locations.
-The local Phase 1.4 work adds the team policy reader for a total of 66
+Phase 1.4 adds the team policy reader for a total of 66
 Python sources at 82 locations. The policy data travels separately.
 The verifier checks all three use cases, eight requirement contracts,
 three designs and eight test cases. The source
@@ -61,6 +63,17 @@ Paperclip instance, a real model connection, a bench or a release.
 For a separate read-only comparison with current GitHub work, follow the
 [request rehearsal](project-profile.md#rehearse-without-paperclip).
 That check requires GitHub access. Open PRs can change its routing results.
+
+To inspect the expected five Codex agents, one process runner and host
+sessions in the same checkout, run the following command.
+
+```sh
+.check-env/bin/python -IB aosedge-sdv-demo/scripts/engineering/project_team.py \
+  --profile vision-pilot
+```
+
+The [role comparison](engineering-roles.md#repeat-the-comparison) requires
+a separate private archive. An empty source checkout must pass without it.
 
 ## What belongs where
 

@@ -3,10 +3,10 @@
 
 # SDV Lab engineering team and rollout plan
 
-- Status: Phase 1.4 in progress. The local role policy passed offline rehearsal.
-- Version: 1.8
+- Status: Phase 1.4 closed for Vision Pilot offline changes. Phase 1.5 qualification is next.
+- Version: 1.9
 - Prepared: 2026-12-17
-- Updated: 2026-12-25
+- Updated: 2026-12-26
 - Owner: SDV Engineering Coordinator
 - First reference project: Vision Pilot
 
@@ -16,11 +16,11 @@ a platform change and a system feature. Keep product knowledge in project
 profiles and tools. Keep the rules for handoffs, independent verification,
 recovery and escalation common to all teams.
 
-**Current work.** [Reusable roles](#phase-14-reusable-roles) covers past
-deliveries and a local rehearsal of the same role policy on both components.
-The [five project tabs](#phase-13-specification-integration) now link four
-reviewed changes to their own evidence. Portability remains open until
-another project uses the same process.
+**Current work.** [Reusable roles](#phase-14-reusable-roles) passed on
+Perception and Assessment. The five project tabs now link six reviewed
+proposals to their evidence. [Qualification](#phase-15-qualification)
+will test whether the team can handle failures without operator repair.
+Portability to another project remains open.
 
 ```mermaid
 flowchart TD
@@ -294,8 +294,8 @@ source evidence separate from approval to activate a service.
 | 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
 | 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Closed for registered Vision Pilot requests](#phase-12-acceptance) on 23 December 2026 |
 | 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | [Closed for four Vision Pilot candidates](#phase-13-specification-integration) on 25 December 2026 |
-| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | [Offline rehearsal passed. Live confirmation pending](#phase-14-reusable-roles) |
-| 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
+| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | [Closed for SDV-233 and SDV-241](#phase-14-reusable-roles) on 26 December 2026 |
+| 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | [Next qualification campaign](#phase-15-qualification) |
 | 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
 | 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
 
@@ -420,18 +420,62 @@ independent review. A simulated delivery reached a draft and reply
 after the QA challenge check. Reconstructing the earlier design inputs
 required no new sessions. These checks used no live company or equipment.
 
-**Remaining work.** Activate the reviewed policy in Paperclip under
-separate authorization. Observe one new request per component through
-the coordinator. Compare the configured roles to the actual runs, count
-repeated sessions and human interventions, and check the five tabs
-against the signed candidate and the draft head.
+**26 December 2026 · SDV Engineering Coordinator.** Close Phase 1.4 for
+two bounded Vision Pilot additions. The [live comparison](../../development/engineering-roles.md#live-delivery-results)
+verified the same six registered identities, profile `5259a615fa` and
+team policy `d6731c3004`. Both changes used the same role assignments
+and handoff rules. Product-specific requirements and files came from
+the Vision profile and tools. Each draft starts from `9bc39eaf`.
 
-**Exit check.** Demonstrate both paths with the same configured roles
-and handoff rules. Keep component differences in the project profile
-and tools. Trace technical returns to the Engineering Lead, preserve
-independent QA and review, and reserve DCO for the authorized signer.
-Record any manual repair for qualification in Phase 1.5. A new company
-and authorized bench work remain separate steps in 1.6 and 1.7.
+| Component and owner task | Requirement and test | Draft and tested commit | Candidate / independent QA | Signed QA / review |
+| --- | --- | --- | --- | --- |
+| Perception SDV-233 | VP-RQ-02 and VP-TC-02 | [21](https://github.com/alexmaninblack/vision-pilot-services/pull/21) · [1e976bc2f](https://github.com/alexmaninblack/vision-pilot-services/commit/1e976bc2fea388b55d4f8974bd06688e39a98764) | 59 / 59 | SDV-239 / SDV-240 |
+| Assessment SDV-241 | VP-RQ-04 and VP-TC-04 | [22](https://github.com/alexmaninblack/vision-pilot-services/pull/22) · [abbd34bb9](https://github.com/alexmaninblack/vision-pilot-services/commit/abbd34bb9e184537d5d8a0cd2bb85e19cf32e8e3) | 65 / 65 | SDV-247 / SDV-248 |
+
+Both base runs passed 54 tests. Each owner authorized one contribution
+tree. QA and review used different identities and fresh assignments
+before and after signing. The coordinator returned the draft, report and
+log to the original conversation. Each proposal resolved in five views
+with 20 cross-links and a matching draft head. The evidence covers
+separate offline diagnostics. Integration and target behavior remain open.
+
+**Repairs and limits.** Perception completed without recorded support.
+Assessment needed two repairs. Inline field names blocked intake until
+the coordinator resumed from the original message. After delivery, the
+specification monitor had to be restored. The host now supervises the
+monitor and recovered the existing result without repeating work.
+Both cases had a single DCO decision. Only one completed without manual
+repair. Neither required technical arbitration. The earlier SDV-226
+assignment and offline scenarios cover that route separately.
+[Source recovery](../../development/engineering-checkpoint.md) and
+private evidence replay answer different questions.
+
+### Phase 1.5 qualification
+
+**Next decision.** Can the team resolve a failure, retain valid work and
+escalate only an unresolved decision? Start with isolated fixtures and
+saved inputs. Record each attempt and the actual executor. Keep simulated
+decisions separate from live receipts. Use new owner authority for any
+real contribution. Exclude target access, merges and deployments.
+
+| Scenario | Responsible role | Pass condition |
+| --- | --- | --- |
+| Direct request with inline field names, then a quoted example | Coordinator | Route the direct request once. Leave the example read-only. Replaying a message creates no second assignment. |
+| Failed regression or QA challenge | Component Engineer and Verification Lead | Return the finding to Engineering. Verify the repaired revision and reject earlier verdicts or a sign-off tied to a different tree. |
+| Conflicting technical advice | Project Agent acting as Engineering Lead | Retain unaffected work, correct the affected sections and obtain an independent review of the complete design. |
+| Interrupted publication or a stale specification view | Engineering Infrastructure Engineer | Detect the missing result, restore one writer, preserve the last valid data and reconcile all five tabs with the exact revision. Avoid duplicate tests, signatures, drafts and chat replies. |
+| Conflict with user intent or a deferral | Coordinator | Present choices, consequences and a recommendation in Inbox. Preserve deferred work and let an unrelated request proceed. |
+
+Engineering Infrastructure owns the shared recovery checks. Start with
+deterministic monitors and assign diagnosis when those checks cannot
+resolve a fault. This responsibility does not require another permanent
+agent for every project.
+
+**Exit evidence.** Record faults, returns, final verdicts, repair effort,
+elapsed time and any owner decision per scenario. Require independent
+review of the evidence. Report the [autonomy measure](#rollout-and-progress)
+separately. Two completed requests cannot establish a 95% rate.
+A clean company and target tests remain separate in 1.6 and 1.7.
 
 ### Assign the work
 
@@ -442,8 +486,8 @@ the installed configuration before enabling a new path.
 | Responsibility | Initial mapping and remaining work |
 | --- | --- |
 | Project Agent | Vision Pilot Project Agent owns the request and its return to the SDV Engineering Coordinator. |
-| Requirements Engineer | Make the interpretation of existing requirements an explicit, attributable AI-DLC assignment. |
-| Software Architect | Record the design and impact decision in a separate assignment, including any shared contract affected. |
+| Requirements Engineer | The lead owns interpretation. Native analysis and the attributed product session supply requirements and the story. |
+| Software Architect | The lead owns impact. Separate architecture sessions cover contracts and behavior. Reassess shared interfaces when scope changes. |
 | Software Engineer | Vision Pilot Component Engineer owns the implementation and developer tests. |
 | Verification Engineer | SDV Verification Lead owns the independent comparison and QA decision. |
 | Independent Reviewer | SDV Independent Reviewer checks the complete candidate and open findings. |
