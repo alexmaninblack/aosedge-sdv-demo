@@ -41,7 +41,6 @@ def reconstruct(run, task, selected, park, hold):
         not any((root / k).exists() for k in ("binding.json", "transfer.json", "reservation.json"))
     )
     check({d.name for d in (root / "documents").iterdir()} == {"requirements-analysis"})
-    check(len(list((root / "roles").iterdir())) == 2 * len(transfer.roles.ROLES))
     requirement = (
         run.scope / "inception" / "requirements-analysis" / "requirements.md"
     ).read_text()
@@ -52,6 +51,10 @@ def reconstruct(run, task, selected, park, hold):
         False,
     )
     returned, proof = transfer.roles.design(run, evidence, verify=True, correct=True)
+    check(
+        {d.name for d in (root / "roles").iterdir()} == set(proof),
+        "Unexpected or incomplete design history",
+    )
     check(returned["review"] == hold["review"]["finding"])
     return evidence, returned, proof
 

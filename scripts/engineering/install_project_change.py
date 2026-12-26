@@ -218,8 +218,10 @@ def configure(root, evidence, project_name):
     sys.path.insert(0, str(HERE))
     import project_profile as profiles
     import project_sources
+    import project_team
 
     profile = host_profile(project_name)
+    team = project_team.load(HERE)
     rt = root / "deployment/vision-delivery"
     at = root / "paperclip/agent-tools"
     sys.path[:0] = [str(rt / "release/scripts/engineering"), str(rt)]
@@ -248,7 +250,7 @@ def configure(root, evidence, project_name):
         board.call(path, "PUT", dict(path="AGENTS.md", content=text, baseRevisionId=rev))
         check(entry(role)["content"] == text)
 
-    data = {}
+    data = {rt / "team.json": (json.dumps(team, indent=2) + "\n").encode()}
     for stem in (
         "vision_decision_host",
         "vision_decisions",
@@ -272,6 +274,7 @@ def configure(root, evidence, project_name):
         "project_delegated",
         "project_handoff",
         "project_roles",
+        "project_team",
         "project_questions",
         "project_recovery",
         "project_escalation",

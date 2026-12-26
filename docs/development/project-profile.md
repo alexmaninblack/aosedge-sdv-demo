@@ -8,7 +8,12 @@ component owns a request, where its inputs live and which trusted tools can
 handle it. The [Vision Pilot definition](../../scripts/engineering/profiles/vision-pilot.json)
 is the first reference. On 17 December 2026 the local Paperclip host and
 both MCP tools registered revision `7c7a1afe4b`. Phase 1.2 uses
-`e67fe903ca`. The [reference file](../../scripts/engineering/paperclip/reference.json)
+`e67fe903ca`. Phase 1.4 registers scene completeness under VP-RQ-04 in
+revision `5259a615fa`. This offline diagnostic considers path and lead
+validity together. The separate path and lead status requests retain
+their original file names. Use the profile and registration from the
+time of each delivery when checking historical evidence.
+The [reference file](../../scripts/engineering/paperclip/reference.json)
 pins the full profile digest. Keep the software revision and the tested product commit
 separate. A new installation requires its own identity checks.
 
@@ -40,11 +45,22 @@ Its historical runs remain available.
 | Verification Engineer | Verification lead | Independent offline result and comparison |
 | Independent Reviewer | Independent reviewer | Verdict on the exact candidate and QA evidence |
 
-The first three responsibilities share one accountable lead. Separate
-requirements and architecture sessions remain future work. The registered
+The first three responsibilities share one accountable lead. The
+[Phase 1.4 comparison](engineering-roles.md) found separate requirements
+and architecture sessions behind the lead. Those specialists have no
+independent project binding in the current profile. The registered
 coordinator, lead, engineer, QA, reviewer and runner must all have distinct
-identities. Model and reasoning settings stay with each Paperclip agent.
+identities. Model and reasoning settings in Paperclip apply to its own
+agent runs. The native launcher and delegated sessions use separate settings.
 A profile provides no credentials, signing authority or deployment access.
+
+Use the [team policy](../../scripts/engineering/paperclip/team.json) to
+review the registered agent defaults and configure each host session.
+The [decision rules](engineering-roles.md#how-the-local-policy-works)
+explain who can return work and which checks must run again.
+Print the role assignments from the integration checkout with
+`python3.12 -IB scripts/engineering/project_team.py --profile vision-pilot`.
+The command works offline and leaves the company configuration unchanged.
 
 ## What belongs in Git
 

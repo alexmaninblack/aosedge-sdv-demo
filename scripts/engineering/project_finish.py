@@ -340,6 +340,7 @@ def specialists(host, board, cfg, task, home, head, seal, tests):
     rows = board.call("/api/companies/" + cfg["company"] + "/issues?projectId=" + cfg["project"])
     delegated = (home.parent / "delegated.json").is_file()
     if delegated:
+        binding = read(home.parent / "delegated.json")
         evidence = signed_evidence(host, board, task, home, head, seal, tests)
         objects = source_objects(board, task, home, evidence)
         prior = previous_qa(host, board, cfg, task, home, head, seal)
@@ -390,9 +391,23 @@ def specialists(host, board, cfg, task, home, head, seal, tests):
         if delegated:
             import project_feedback
 
-            project_feedback.review_sources(
-                brief, read(home.parent / "delegated.json")["scope"], home.parent
-            )
+            project_feedback.review_sources(brief, binding["scope"], home.parent)
+            if "teamPolicy" in binding:
+                if role == "qa":
+                    brief["challengeRequirements"] = binding["scope"]["requirements"]
+                    brief["instructions"] += (
+                        " Independently challenge each changed acceptance rule. For each ID in "
+                        "challengeRequirements include exactly one separate line in your pass reason "
+                        "using this format with concrete details. "
+                        "Challenge <ID> | boundary or counterexample | expected outcome | observation "
+                        "or reasoned coverage assessment. Label unexecuted analysis as such. "
+                        "Use revise for unsupported coverage."
+                    )
+                else:
+                    brief["instructions"] += (
+                        " Verify each QA challenge against the requirement, signed revision and "
+                        "test evidence. Return unsupported claims or missing boundaries."
+                    )
         correction = extended or review_return is not None
         child, slot, key = dispatch.assign(
             host,
@@ -411,6 +426,8 @@ def specialists(host, board, cfg, task, home, head, seal, tests):
         verdict = dispatch.decision(board, cfg, role, child, slot, key, results)
         if not verdict:
             return None
+        if role == "qa" and verdict["decision"] == "pass":
+            ec.verify_challenges(brief, verdict["reason"])
         if role == "reviewer" or extended:
             stamp = {k: verdict[k] for k in ("task", "agent", "key", "role", "run")}
             ec.verify_review_pages(slot, stamp, brief["pages"])

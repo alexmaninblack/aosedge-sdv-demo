@@ -19,6 +19,7 @@ ROOT = ENG.parents[1]
 PC = ENG / "paperclip"
 sys.path[:0] = [str(ENG), str(ROOT / "scripts")]
 import project_profile as profiles  # noqa: E402
+import project_team  # noqa: E402
 from distribution.build_scratch import directory  # noqa: E402
 
 
@@ -49,9 +50,14 @@ def source(name):
 
 def check_team(profile):
     modules = read(PC / "module-map.json")
-    team = read(PC / "team.json")
+    policy = project_team.load(ENG)
+    team = policy["agents"]
     require(set(team) == set(profile["roles"].values()) | {"agent", "runner"}, "Role mismatch")
-    require(len(modules) == 81, "Unexpected module inventory")
+    require(len(modules) == 82, "Unexpected module inventory")
+    require(
+        modules.get("deployment/vision-delivery/project_team.py") == "project_team.py",
+        "Missing role policy resolver",
+    )
     for module in ("monitor.py", "refresh.py"):
         require(
             modules.get("workspaces/vision-specification-0.8.0/feed/" + module)

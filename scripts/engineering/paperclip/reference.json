@@ -2,7 +2,7 @@
   "version": 1,
   "profile": {
     "id": "vision-pilot",
-    "revision": "e67fe903cacd0970a715fe2fb0bbcfcfc63607e41a67b1af0847d713634275a9"
+    "revision": "5259a615fa15aba471366b6fb31d523d00fcc9bcac75f2974cda8d4fe03240b0"
   },
   "vision": {
     "repository": "alexmaninblack/vision-pilot-services",

@@ -43,6 +43,8 @@ and their tool references. Phase 1.2 maps 62 source files to 78 locations,
 including the host and coordinator copies of the catalog transport.
 Phase 1.3 adds the Engineering Lead handoff and two host feed helpers,
 bringing the inventory to 65 source files at 81 locations.
+The local Phase 1.4 work adds the team policy reader for a total of 66
+Python sources at 82 locations. The policy data travels separately.
 The verifier checks all three use cases, eight requirement contracts,
 three designs and eight test cases. The source
 suite and the separate seven-check VP-TC-07 replay overlap. Only that
@@ -67,7 +69,7 @@ That check requires GitHub access. Open PRs can change its routing results.
 | Common delivery rules | [Delivery guide](sdv-agent-delivery.md), [workflow](../../scripts/engineering/project_workflow.py) and [handoff](../../scripts/engineering/project_handoff.py). Preserve the native AI-DLC record separately from delegated decisions. |
 | Vision Pilot | [Project Profile](../../scripts/engineering/profiles/vision-pilot.json) and [registration rules](project-profile.md). Product changes still target main. The reference branch holds the specification snapshot. |
 | Product specification | In the Vision clone, open `specification/component-requirements-draft.json`, the design and test cards beside it, and `tools/paperclip-specification`. Draft review status is preserved. |
-| Team | [Role settings](../../scripts/engineering/paperclip/team.json) describe five Codex roles and a process runner. For the coordinator and lead, append the named procedure beginning with its first second-level heading. Resolve environment names and personal connections locally. |
+| Team | The [team policy](../../scripts/engineering/paperclip/team.json) lists five Codex agents and a process runner under `agents`. The `sessions` section holds the native launcher and six advisory settings. For the coordinator and lead, append the named procedure beginning with its first second-level heading. Resolve environment names and personal connections locally. |
 | Runtime | The [module map](../../scripts/engineering/paperclip/module-map.json) maps installed locations to source paths under `scripts/engineering`. Repeated locations can share a source file. |
 | Service inputs | [Compose template](../../scripts/engineering/paperclip/compose.yml.template), [offline runner](../../scripts/engineering/paperclip/runner.Dockerfile), [runner configuration](../../scripts/engineering/paperclip/runner.yml) and [model catalog](../../scripts/engineering/paperclip/codex-catalog/README.md). Treat these as installation inputs. Do not start them in a checkout. |
 | Third-party tools | Use the recorded AWS AI-DLC 2.11.5 release, Codex distribution and current provider. Verify the package digests in the reference file and runner recipe. The release archives, images and model credentials are separate inputs. |

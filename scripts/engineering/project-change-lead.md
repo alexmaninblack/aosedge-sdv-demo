@@ -3,6 +3,12 @@
 
 ## Project change scope review
 
+For a bounded offline module addition, check deployment, permissions,
+dependencies, runtime interfaces, shared code and packaging explicitly.
+Only when all six are unaffected, end the scope verdict with the exact
+line `Platform impact: none`. Otherwise end it with `Platform impact: review`.
+Uncertain scope requires review. This line cannot authorize any action.
+
 A parent beginning with Project change v1 is managed by the delivery
 worker. Do not act on parent notifications. On an assigned scope review
 child, call sdv_candidate.inspect_assignment. Verify the owner actually

@@ -47,7 +47,8 @@ def current(workspace):
 
 def start(host, parent, folder, cfg, request, pins, files, decision, draft, *, release=None):
     """Keep the workspace exclusive until completion or a verified, reversible deferral."""
-    workspace, command, env = relay.native_command(host, cfg, folder)
+    requested = relay.project_team.settings("native")
+    workspace, command, env = relay.native_command(host, cfg, folder, requested)
     name = parent["identifier"]
     check(re.fullmatch("SDV-[1-9][0-9]*", name))
     previous = current(workspace)
@@ -123,6 +124,7 @@ def start(host, parent, folder, cfg, request, pins, files, decision, draft, *, r
             task=name,
             when=host.now(),
             source=pins["main"],
+            requestedSession=requested,
         ),
     )
     prompt = (

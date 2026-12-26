@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import tomllib
+import project_team
 import vision_checkpoint as watch
 from vision_decision_host import snapshot
 from vision_decisions import fingerprint
@@ -127,7 +128,8 @@ No construction policy choice or plan approval has been made."""
     )
 
 
-def invocation(aws, settings, folder):
+def invocation(aws, settings, folder, session=None):
+    session = project_team.settings("native") if session is None else session
     # A fresh reviewer must be able to open the parent session. An ephemeral
     # parent has no saved rollout and can strand a native independent review.
     args = [
@@ -137,7 +139,7 @@ def invocation(aws, settings, folder):
         "--sandbox",
         "workspace-write",
         "--model",
-        "gpt-6.1-sol",
+        session["model"],
         "--json",
         "--output-last-message",
         str(folder / "native.md"),
@@ -147,7 +149,7 @@ def invocation(aws, settings, folder):
         'approval_policy="never"',
         "sandbox_workspace_write.network_access=false",
         'model_provider="openai"',
-        'model_reasoning_effort="medium"',
+        "model_reasoning_effort=" + json.dumps(session["effort"]),
         "features.default_mode_request_user_input=false",
         'web_search="disabled"',
         "features.multi_agent=true",
@@ -164,7 +166,7 @@ def invocation(aws, settings, folder):
     return args + ["-"]
 
 
-def native_command(host, cfg, folder):
+def native_command(host, cfg, folder, session=None):
     """Prepare a network-disabled, trusted workflow command without starting it."""
     scope = Path(cfg["scope"])
     aws = scope.parents[4]
@@ -177,7 +179,7 @@ def native_command(host, cfg, folder):
     for key, value in trust["hooks"]["state"].items():
         name = key.replace("<PROJECT_DIR>", str(aws))
         check(installed.get(name, {}).get("trusted_hash") == value["trusted_hash"])
-    cmd = invocation(aws, settings, folder)
+    cmd = invocation(aws, settings, folder, session)
     env = os.environ.copy()
     env["AIDLC_INSTALL_ROOT"] = str(host.ROOT / "aidlc-host/install")
     env["AIDLC_BIN_DIR"] = str(host.ROOT / "aidlc-host/bin")

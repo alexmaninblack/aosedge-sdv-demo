@@ -97,6 +97,14 @@
       ],
       "diagnostic": "path_status"
     },
+    "scene completeness": {
+      "requirement": "VP-RQ-04",
+      "module": "core",
+      "signals": [
+        "scene estimate completeness",
+        "полнот* оценк* сцен*"
+      ]
+    },
     "lead estimate": {
       "requirement": "VP-RQ-04",
       "module": "core",

@@ -461,6 +461,9 @@ def technical(run, task, selected, park, review):
             revised = review["requirement"]
         elif revised:
             design = {"revised-requirements": revised, **design}
+        work = roles.project_team.work_record(
+            proof, review.get("proof", []) if "clarification" in park else []
+        )
         handoff.parked(run.scope, park)
         verdict = coordinator(run, task, selected, report, design, review, evidence["earlier"])
         if (
@@ -514,7 +517,9 @@ def technical(run, task, selected, park, review):
         + "#document-requirements-analysis)\n\n"
         + decision
         + "\n\nThese advisory sessions used the installed AI-DLC roles and methods outside "
-        "the parked native intent. No native approval, DCO or release is recorded.\n\n" + details
+        "the parked native intent. No native approval, DCO or release is recorded.\n\n"
+        + details
+        + work
     )
     doc = publish(run, "delegated-design", "Delegated engineering decisions and design", note)
     routing = dict(design=proof, coordinator=verdict, requirement=report, document=doc)
@@ -632,6 +637,10 @@ def registration(run, task, selected, design, routing):
         scope=scope,
         inputs=change.fingerprint(run.pins),
     )
+    policies = {row["policy"] for row in routing["design"].values() if "policy" in row}
+    if policies:
+        check(len(policies) == 1, "Different team policies in the same design")
+        bound["teamPolicy"] = policies.pop()
     return doc, bound
 
 

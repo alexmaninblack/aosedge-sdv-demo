@@ -302,6 +302,29 @@ class CoordinatorIntake(unittest.TestCase):
         with self.assertRaises(ValueError):
             transfer.proposal(self.pins["Assessment"], request["text"], request)
 
+    def test_scene_completeness_diagnostic_has_its_own_scope(self):
+        request = (
+            "Добавь в Vision Pilot Assessment отдельную офлайн-диагностику полноты оценки сцены. "
+            "Учитывай одновременно path.valid и lead.valid. Открой черновой PR после DCO."
+        )
+        result = self.preview(request)
+        self.assertEqual(result["route"], "native-then-delegated")
+        self.assertEqual(result["trace"]["requirements"], ["VP-RQ-04"])
+        self.assertEqual(result["trace"]["component"], "Assessment")
+        self.assertEqual(
+            result["proposedFiles"],
+            [
+                "apps/assessment/vision_assessment/scene_completeness_diagnostic.py",
+                "tests/test_scene_completeness_diagnostic.py",
+                "docs/scene-completeness-diagnostic.md",
+            ],
+        )
+        self.assertEqual(
+            intake.topics(self.profile, "Scene estimate completeness"), ["scene completeness"]
+        )
+        for topic, stem in (("path estimate", "path_status"), ("lead estimate", "lead_status")):
+            self.assertEqual(intake.helper_stem(self.profile, topic, "offline diagnostic"), stem)
+
     def test_perception_anchor_selected_by_coordinator(self):
         res = self.preview("Fix JPEG decoding for a truncated image. Prepare an offline draft PR.")
         self.assertEqual(res["route"], "select-anchor")

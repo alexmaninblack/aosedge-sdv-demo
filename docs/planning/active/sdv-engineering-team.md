@@ -3,8 +3,8 @@
 
 # SDV Lab engineering team and rollout plan
 
-- Status: Phase 1.3 closed for Vision Pilot. Phase 1.4 is next.
-- Version: 1.6
+- Status: Phase 1.4 in progress. The local role policy passed offline rehearsal.
+- Version: 1.8
 - Prepared: 2026-12-17
 - Updated: 2026-12-25
 - Owner: SDV Engineering Coordinator
@@ -16,8 +16,8 @@ a platform change and a system feature. Keep product knowledge in project
 profiles and tools. Keep the rules for handoffs, independent verification,
 recovery and escalation common to all teams.
 
-**Current work.** [Reusable roles](#phase-14-reusable-roles) will compare
-Perception and Assessment assignments against the same team profile.
+**Current work.** [Reusable roles](#phase-14-reusable-roles) covers past
+deliveries and a local rehearsal of the same role policy on both components.
 The [five project tabs](#phase-13-specification-integration) now link four
 reviewed changes to their own evidence. Portability remains open until
 another project uses the same process.
@@ -294,7 +294,7 @@ source evidence separate from approval to activate a service.
 | 1.1 Source checkpoint | Engineering automation, team profile and component specification recovered from Git | Verified on the two published branches |
 | 1.2 Request analysis | Coordinator infers ownership, trace, affected files and route from an ordinary request | [Closed for registered Vision Pilot requests](#phase-12-acceptance) on 23 December 2026 |
 | 1.3 Specification integration | A reviewed change and verification result reach all five project tabs with links to the same revision | [Closed for four Vision Pilot candidates](#phase-13-specification-integration) on 25 December 2026 |
-| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | [Next, compare the assignments](#phase-14-reusable-roles) |
+| 1.4 Reusable roles | Perception and Assessment use the same workflow with configured responsibilities | [Offline rehearsal passed. Live confirmation pending](#phase-14-reusable-roles) |
 | 1.5 Qualification | Positive, negative, interruption and escalation scenarios prove human involvement by exception | Planned |
 | 1.6 Independent recovery | A clean installation from Git and a new Paperclip company reproduce the workflow | Planned |
 | 1.7 Target qualification | An authorized bench run demonstrates deployment, test evidence, defect correction and rollback | Proposed separately |
@@ -405,10 +405,26 @@ target acceptance remain open.
 
 ### Phase 1.4 reusable roles
 
-Compare SDV-216 and SDV-224 first. For each step from request to reply,
-record the responsible role, assigned agent or tool, input, decision,
-output and fallback. Use the [assignment table](#assign-the-work) to
-identify implicit responsibilities and gaps in independence.
+**25 December 2026 · SDV Engineering Coordinator.** The
+[role comparison](../../development/engineering-roles.md) covers
+Assessment SDV-216 and Perception SDV-224 at engineering revision
+`44fab5749`. Both used the same six registered identities and the same
+offline addition route. QA and final review used separate assignments
+and runs. The Project Agent handled the Perception design conflict in
+a new assignment. Both histories required recovery.
+
+**Local implementation.** The [team policy](../../development/engineering-roles.md#how-the-local-policy-works)
+separates agent settings from the native launcher and six advisory
+roles. Perception and Assessment exercised targeted returns with
+independent review. A simulated delivery reached a draft and reply
+after the QA challenge check. Reconstructing the earlier design inputs
+required no new sessions. These checks used no live company or equipment.
+
+**Remaining work.** Activate the reviewed policy in Paperclip under
+separate authorization. Observe one new request per component through
+the coordinator. Compare the configured roles to the actual runs, count
+repeated sessions and human interventions, and check the five tabs
+against the signed candidate and the draft head.
 
 **Exit check.** Demonstrate both paths with the same configured roles
 and handoff rules. Keep component differences in the project profile
@@ -419,8 +435,9 @@ and authorized bench work remain separate steps in 1.6 and 1.7.
 
 ### Assign the work
 
-Start with the existing Vision roles. Confirm each actual assignment
-against the installed configuration before enabling a new path.
+The [observed assignments](../../development/engineering-roles.md#who-did-the-work)
+qualify the initial mapping below. Confirm each actual assignment against
+the installed configuration before enabling a new path.
 
 | Responsibility | Initial mapping and remaining work |
 | --- | --- |

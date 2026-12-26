@@ -68,6 +68,31 @@ def check(ok, reason="Invalid execution scope"):
         raise ValueError(reason)
 
 
+def verify_challenges(brief, reason):
+    """Require attributable QA coverage before a pass. Reviewers assess its substance."""
+    if "challengeRequirements" not in brief:
+        return
+    expected = brief["challengeRequirements"]
+    check(isinstance(expected, list) and expected and len(set(expected)) == len(expected))
+    found = set()
+    for line in reason.splitlines():
+        if not line.startswith("Challenge "):
+            continue
+        key, *details = [v.strip() for v in line.removeprefix("Challenge ").split("|")]
+        check(
+            key in expected
+            and key not in found
+            and len(details) == 3
+            and all(
+                v and v.casefold() not in {"unknown", "pending", "skipped", "not run", "n/a", "-"}
+                for v in details
+            ),
+            "Give one Challenge <ID> | boundary | expected outcome | observation or coverage argument per requirement.",
+        )
+        found.add(key)
+    check(found == set(expected), "Missing QA challenge for a changed requirement.")
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -872,6 +897,8 @@ def specialist(ctx, cfg, run, task, project, name, args):
     check(verdict in (routes if diagnosis else ("pass", "revise")))
     check(20 <= len(why) <= 6000 and "@" not in why)
     check(not any("\u0400" <= ch <= "\u04ff" for ch in why), "Record the decision in English")
+    if role == "qa" and verdict == "pass":
+        verify_challenges(ticket["briefing"], why)
     if (diagnosis or verdict == "pass") and role in OPERATORS:
         result = read(out)
         check(result["dispatch"] == dispatch)

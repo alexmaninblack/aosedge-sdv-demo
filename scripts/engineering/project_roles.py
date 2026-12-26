@@ -10,6 +10,7 @@ import subprocess
 import tomllib
 from types import SimpleNamespace
 
+import project_team
 from vision_execution import check, digest
 
 # One initial opinion and at most three distinct revisions per review.
@@ -124,7 +125,10 @@ def materials(ws, role, stages):
 
 
 def invoke(folder, text):
-    model = "gpt-6.2-sol"
+    binding = json.loads((folder / "binding.json").read_bytes())
+    settings = project_team.settings(binding["role"].removeprefix("aidlc-").removesuffix("-agent"))
+    check(all(binding[k] == v for k, v in settings.items()), "Role policy changed before launch")
+    check(binding["input"] == digest(text.encode()))
     args = [
         shutil.which("codex"),
         "exec",
@@ -133,14 +137,14 @@ def invoke(folder, text):
         "--sandbox",
         "read-only",
         "--model",
-        model,
+        settings["model"],
         "--json",
         "--output-last-message",
         str(folder / "advice.md"),
     ]
     options = [
         'approval_policy="never"',
-        'model_reasoning_effort="high"',
+        "model_reasoning_effort=" + json.dumps(settings["effort"]),
         'web_search="disabled"',
         "features.multi_agent=false",
     ]
@@ -204,13 +208,18 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
         )
     )
     binding = dict(
-        role=role, stages=steps, input=digest(text.encode()), model="gpt-6.2-sol", effort="high"
+        role=role, stages=steps, input=digest(text.encode()), **project_team.settings(name)
     )
     if verify:
         for name in ("binding.json", "receipt.json", "events.jsonl", "advice.md", "launch.json"):
             file = folder / name
             check(file.is_file() and file.resolve() == file)
         saved = json.loads((folder / "binding.json").read_bytes())
+        if "policy" not in saved:
+            # Only reconstruct pre-policy receipts. Never use these defaults for a launch.
+            binding = dict(
+                role=role, stages=steps, input=binding["input"], model="gpt-6.2-sol", effort="high"
+            )
         if saved != binding and spec == ROLES[1]:
             # Reconstruct pre-upgrade receipts only. Never dispatch the retired instruction.
             legacy = text.replace(
@@ -245,21 +254,126 @@ Distinguish conflicts requiring a human from ordinary implementation choices.
     return body, receipt
 
 
+REVIEW_ROUTE = (
+    "First line exactly PASS, RETURN or ESCALATE. Check each finding, trace, feasibility, "
+    "safety, scope and ambiguity independently. Cite closure for PASS. This opinion grants "
+    "no approval. For RETURN limited to one technical area, use exactly one second line "
+    "'Rework: design', 'Rework: delivery' or 'Rework: platform', then list the findings. "
+    "Only narrow the return if intent, acceptance and all other sections remain valid. "
+    "Otherwise use 'Rework: full'. Always review the entire current design. "
+    "Use ESCALATE for unresolved conflicts with the original intent, risk limits or authority. "
+    "Give the conflict, alternatives, consequences and a recommendation."
+)
+NO_PLATFORM = (
+    "The project lead found no platform impact for this offline addition. "
+    "No platform specialist was called. Independent design review still applies."
+)
+
+
+def platform_clear(run, evidence):
+    """Only a passing lead decision on an admitted offline module can omit a consultation."""
+    lead = getattr(run, "lead", None)
+    scope = evidence.get("scope", {})
+    files = scope.get("files", [])
+    reason = evidence.get("lead", "")
+    return (
+        isinstance(lead, dict)
+        and lead.get("decision") == "pass"
+        and lead.get("role") == "lead"
+        and lead.get("reason") == reason
+        and reason.splitlines()[-1:] == ["Platform impact: none"]
+        and reason.casefold().count("platform impact:") == 1
+        and scope.get("operation") == "add-module"
+        and bool(scope.get("component"))
+        and scope["component"] == evidence.get("trace", {}).get("component")
+        and bool(scope.get("requirements"))
+        and scope["requirements"] == evidence["trace"].get("requirements")
+        and bool(re.fullmatch(r"[a-f0-9]{40}", scope.get("base", "")))
+        and bool(evidence.get("source"))
+        and len(files) == 3
+        and all(
+            re.fullmatch(r"[A-Za-z0-9_/-]+\.(?:py|md)", p) and not p.startswith("/") for p in files
+        )
+        and files[0].endswith(".py")
+        and files[1].startswith("tests/test_")
+        and files[1].endswith(".py")
+        and files[2].startswith("docs/")
+        and files[2].endswith(".md")
+    )
+
+
+def rework(text):
+    """Allow a narrow second pass only for one explicit, actionable return."""
+    lines = text.splitlines()
+    if (
+        len(lines) < 3
+        or lines[0] != "RETURN"
+        or not "".join(lines[2:]).strip()
+        or len(re.findall(r"(?i)\brework\s*:", text)) != 1
+    ):
+        return None
+    return {
+        "Rework: design": "design",
+        "Rework: delivery": "delivery",
+        "Rework: platform": "platform",
+    }.get(lines[1])
+
+
+def replacement(area):
+    """Replace the affected section in full, then obtain a fresh independent review."""
+    name, stages, goal = {
+        "design": ("architect", ROLES[1][1] + ROLES[3][1], ROLES[1][2] + " " + ROLES[3][2]),
+        "delivery": ROLES[2],
+        "platform": ROLES[4],
+    }[area]
+    return (
+        name,
+        stages,
+        "First line REVISED, then replace the entire affected section. "
+        "Preserve all other decisions. Use ESCALATE for conflicts with scope or intent. " + goal,
+    )
+
+
 def design(run, evidence, *, verify=False, correct=False, first_return=False):
-    """Reconstruct either the old two-pass route or a return to the technical authors."""
+    """Replay the recorded route, retaining unrelated work on a bounded technical return."""
     check(not first_return or verify)
     prior, proof = {}, {}
+    offset = len(evidence.get("earlier", [])) * len(ROLES) * 2
+    current = not verify
+    if verify and isinstance(getattr(run, "native", None), Path):
+        binding = run.native / "roles" / f"{offset + 1}-user-stories" / "binding.json"
+        current = binding.is_file() and "policy" in json.loads(binding.read_bytes())
+    area = None
+    result = {}
     for attempt in range(2):
-        result = {}
-        for role in ROLES:
+        packet = evidence
+        plan = ROLES
+        if area:
+            packet = correction(evidence, [result.pop("review")])
+            plan = (replacement(area), ROLES[-1])
+        else:
+            result = {}
+        for role in plan:
             key = role[1][0]
-            index = len(evidence.get("earlier", [])) * len(ROLES) * 2 + len(proof) + 1
-            text, receipt = advice(run, index, role, evidence, prior, verify=verify)
+            if current and not attempt and role == ROLES[4] and platform_clear(run, evidence):
+                prior["0-" + key] = result[key] = NO_PLATFORM
+                continue
+            if current and role == ROLES[-1]:
+                role = (role[0], role[1], REVIEW_ROUTE)
+                if area:
+                    packet = dict(packet, currentDesign=result.copy())
+            index = offset + len(proof) + 1
+            text, receipt = advice(run, index, role, packet, prior, verify=verify)
             if text.splitlines()[0].strip("* ").upper() == "ESCALATE":
                 check(not verify)
                 stop_review(run, "Design", "owner", text, "Design conflict")
-            prior[str(attempt) + "-" + key] = result[key] = text
             proof[str(len(proof) + 1) + "-" + key] = receipt
+            if area and key != "review":
+                check(text.splitlines()[0] == "REVISED" and len(text.splitlines()) > 1)
+                if area == "design":
+                    del result["domain-design"]
+                    key = "functional-design"
+            prior[str(attempt) + "-" + key] = result[key] = text
         check(len({row["session"] for row in proof.values()}) == len(proof))
         verdict = result["review"].splitlines()[0].strip("* ").upper()
         check(verdict in {"PASS", "RETURN"})
@@ -269,7 +383,8 @@ def design(run, evidence, *, verify=False, correct=False, first_return=False):
                 return result, proof
         elif verdict == "PASS":
             return result, proof
-        elif correct:
+        area = rework(result["review"]) if current and not attempt else None
+        if not verify and correct and not area and (attempt or "Rework:" not in result["review"]):
             return revise(run, evidence, result, proof)
     if verify and correct:
         return result, proof

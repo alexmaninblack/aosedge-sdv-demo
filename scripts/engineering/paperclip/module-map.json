@@ -27,6 +27,7 @@
   "deployment/vision-delivery/project_resolution.py": "project_resolution.py",
   "deployment/vision-delivery/project_rework.py": "project_rework.py",
   "deployment/vision-delivery/project_roles.py": "project_roles.py",
+  "deployment/vision-delivery/project_team.py": "project_team.py",
   "deployment/vision-delivery/project_scope.py": "project_scope.py",
   "deployment/vision-delivery/project_sources.py": "project_sources.py",
   "deployment/vision-delivery/project_stages.py": "project_stages.py",

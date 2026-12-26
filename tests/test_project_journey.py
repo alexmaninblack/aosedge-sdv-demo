@@ -341,6 +341,7 @@ class ProjectJourney(unittest.TestCase):
         self.heartbeat()
         self.driver = SimpleNamespace(pid=101, poll=lambda: None)
         self.sessions = []
+        self.team_run = False
         self.faults = False
         for pool in (handoff.PROCESSES, workflow.PROCESSES):
             self.enterContext(patch.dict(pool, {}, clear=True))
@@ -524,8 +525,23 @@ class ProjectJourney(unittest.TestCase):
                     if role == "architecture-reviewer"
                     else "REVISED\nValidate through EOF after counting."
                 )
+            elif self.team_run and "correction" in evidence and role == "architect":
+                text = "REVISED\nValidate through EOF after counting."
+            elif (
+                self.team_run
+                and role == "architecture-reviewer"
+                and "currentDesign" not in evidence
+            ):
+                text = "RETURN\nRework: design\nSpecify validation after recovery."
             elif role == "architecture-reviewer":
                 text = "RETURN\nSpecify validation after recovery." if self.faults else "PASS"
+        if self.team_run:
+            return text, dict(
+                session=uid(),
+                role="aidlc-" + role + "-agent",
+                stages=stages,
+                **transfer.roles.project_team.settings(role),
+            )
         return text, dict(session=uid())
 
     def assess(self, host, board, cfg, here, role, brief):
@@ -628,6 +644,15 @@ class ProjectJourney(unittest.TestCase):
             why = "Checked the entire assignment against its evidence."
             if role == "lead":
                 why = "PR #72 changes validation. This offline reader is independent."
+                if self.team_run:
+                    why += "\nPlatform impact: none"
+            if self.team_run and role == "qa" and brief.get("mode") == "signed-evidence":
+                with self.assertRaisesRegex(ValueError, "Missing QA challenge"):
+                    tool(ec.FINISH, decision="pass", reason=why)
+                for requirement in brief["challengeRequirements"]:
+                    why += f"\nChallenge {requirement} | bad final record | reject input | review confirms EOF check"
+            if self.team_run and role == "reviewer" and "qaRun" in brief:
+                self.assertIn("Challenge ", brief["qa"]["reason"])
             tool(ec.FINISH, decision="pass", reason=why)
             row.pop("executionRunId")
             run["status"] = "succeeded"
@@ -885,6 +910,19 @@ class ProjectJourney(unittest.TestCase):
 
     def test_from_original_message_to_returned_draft(self):
         self.finish(False)
+
+    def test_selective_design_return_and_qa_challenge_to_simulated_draft(self):
+        self.team_run = True
+        self.finish(False)
+        design = read(self.native / "transfer.json")["design"]
+        self.assertEqual(len(design), 7)
+        self.assertEqual(
+            self.sessions[-2:],
+            [("architect", "domain-design"), ("architecture-reviewer", "review")],
+        )
+        self.assertNotIn(("aws-platform", "infrastructure-design"), self.sessions)
+        self.assertIn("teamPolicy", read(self.folder / "delegated.json"))
+        self.assertIn("Challenge ", read(self.folder / "signed/qa-verdict.json")["reason"])
 
     def interrupt_native(self):
         self.intake()
